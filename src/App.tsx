@@ -368,6 +368,7 @@ function App() {
     newSessionDialogOpen,
     openSessionRow,
     refreshSessions,
+    reloadManagedSession,
     removePendingRequest,
     renameManagedSession,
     renameSession,
@@ -456,6 +457,12 @@ function App() {
     await Promise.all([refreshSnapshot(selectedId), refreshSessions()])
     return true
   }, [refreshSessions, refreshSnapshot, selectedId])
+
+  /** Replaces a session's Pi process, then re-reads the conversation it belongs to. */
+  const handleReloadSession = useCallback(async (sessionId: string): Promise<void> => {
+    await reloadManagedSession(sessionId)
+    if (sessionId === selectedIdRef.current) await refreshSnapshot(sessionId)
+  }, [refreshSnapshot, reloadManagedSession])
 
   const model = isObject(snapshot.state?.model) ? snapshot.state.model : undefined
   const currentQuotaProvider = quotaProviderForModel(model?.provider)
@@ -1261,6 +1268,7 @@ function App() {
         onCreateInWorkspace={(path) => createSessionInWorkspace(path).then(() => undefined)}
         onNewSession={() => setNewSessionDialogOpen(true)}
         onOpenSession={openSessionRow}
+        onReloadSession={handleReloadSession}
         onError={(cause) => showToast('error', messageOf(cause))}
         onOpenSettings={() => setSettingsOpen(true)}
         onRenameSession={renameManagedSession}

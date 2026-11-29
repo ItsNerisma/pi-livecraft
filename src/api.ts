@@ -220,6 +220,14 @@ export async function closeSession(sessionId: string): Promise<void> {
   })
 }
 
+/** Restarts a live session's Pi process so code changed on disk is loaded again. */
+export async function reloadSession(sessionId: string): Promise<SessionSummary> {
+  return request<SessionSummary>(`/api/sessions/${encodeURIComponent(sessionId)}/reload`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  })
+}
+
 export async function renameSession(
   cwd: string,
   sessionPath: string,

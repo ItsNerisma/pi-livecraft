@@ -42,6 +42,7 @@ interface WorkspaceSidebarProps {
   onNewSession: () => void
   onOpenSession: (row: RecentSession) => Promise<void>
   onOpenSettings: () => void
+  onReloadSession: (sessionId: string) => Promise<void>
   onRenameSession: (target: SessionActionTarget, name: string) => Promise<void>
   onToggleWorkspaceCollapsed: (path: string) => void
   onResize: (width: number) => void
@@ -65,6 +66,7 @@ export function WorkspaceSidebar({
   onNewSession,
   onOpenSession,
   onOpenSettings,
+  onReloadSession,
   onRenameSession,
   onToggleWorkspaceCollapsed,
   onResize,
@@ -187,6 +189,17 @@ export function WorkspaceSidebar({
     if (!sessionId) return
     try {
       await onCloseSession(sessionId)
+    } catch (cause) {
+      onError(cause)
+    }
+  }
+
+  async function reloadTarget(): Promise<void> {
+    const sessionId = contextMenu?.target.sessionId
+    dismissContextMenu()
+    if (!sessionId) return
+    try {
+      await onReloadSession(sessionId)
     } catch (cause) {
       onError(cause)
     }
@@ -429,7 +442,7 @@ export function WorkspaceSidebar({
                     return (
                       <Tooltip
                         key={recentSession.sessionPath}
-                        hint='Right-click to rename or close the session'
+                        hint='Right-click to rename, reload, or close the session'
                         label={`${recentSession.name}\n${
                           new Date(recentSession.updatedAt).toLocaleString('en-US')
                         }`}
@@ -495,6 +508,11 @@ export function WorkspaceSidebar({
           <button autoFocus onClick={startRename} role='menuitem' type='button'>
             Rename…
           </button>
+          {contextMenu.target.sessionId && (
+            <button onClick={() => void reloadTarget()} role='menuitem' type='button'>
+              Reload session
+            </button>
+          )}
           {contextMenuSessionPath && contextMenu.target.sessionId && (
             <button
               className='danger'

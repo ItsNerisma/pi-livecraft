@@ -5,6 +5,7 @@ import {
   listRecentSessions,
   listSessions,
   openSession as requestOpenSession,
+  reloadSession as requestReloadSession,
   renameSession as renameStoredSession,
   sendPiCommand,
 } from '../../api.ts'
@@ -422,6 +423,12 @@ export function useWorkspaceSessions(
     await refreshSessions()
   }, [refreshSessions, selectSession])
 
+  /** Replaces a live process with a fresh one so Pi loads the code changed on disk. */
+  const reloadManagedSession = useCallback(async (sessionId: string): Promise<void> => {
+    await requestReloadSession(sessionId)
+    await refreshSessions()
+  }, [refreshSessions])
+
   /** Adds or replaces a pending UI request for a session. */
   const addPendingRequest = useCallback((sessionId: string, request: JsonObject): void => {
     setSessions((current) =>
@@ -488,6 +495,7 @@ export function useWorkspaceSessions(
     newSessionDialogOpen,
     openSessionRow,
     refreshSessions,
+    reloadManagedSession,
     removePendingRequest,
     renameManagedSession,
     renameSession,

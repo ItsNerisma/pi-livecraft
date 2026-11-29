@@ -589,6 +589,73 @@ test('closes a Pi session without deleting its manager summary', { timeout: 10_0
   }
 })
 
+test('reloads a session in a fresh Pi process', { timeout: 15_000 }, async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'pi-manager-'))
+  const port = 45_000 + (process.pid % 10_000)
+  await writeFakePi(directory)
+  const manager = spawn(process.execPath, ['server/manager.ts'], {
+    cwd: process.cwd(),
+    env: {
+      ...process.env,
+      PATH: `${fakePiBin(directory)}${delimiter}${process.env.PATH}`,
+      PI_LIVECRAFT_MANAGER_PORT: String(port),
+      // Long enough for the four sessions below to start before any process becomes reusable.
+      PI_LIVECRAFT_IDLE_REUSE_AFTER_MS: '500',
+    },
+    stdio: 'ignore',
+  })
+  const client = await connectManager(port)
+  try {
+    const created: ManagerResponse[] = []
+    for (let index = 0; index < 4; index += 1) {
+      created.push(await client.request('create', { cwd: process.cwd() }))
+    }
+    const sessionsWithProcesses = []
+    for (const response of created) {
+      const id = sessionId(response)
+      const processIdOf = processId(
+        await client.request('command', {
+          sessionId: id,
+          command: { type: 'process_id_test' },
+        }),
+      )
+      sessionsWithProcesses.push({ id, pid: processIdOf })
+    }
+    assert.equal(new Set(sessionsWithProcesses.map(({ pid }) => pid)).size, 4)
+    const target = sessionsWithProcesses[3]
+
+    // Four sessions keep three idle processes reusable, so a reload must not settle for one.
+    await new Promise((resolve) => setTimeout(resolve, 550))
+    const reloaded = await client.request('reload', { sessionId: target.id })
+    assert.equal(reloaded.ok, true)
+    assert.equal(sessionId(reloaded), target.id)
+    const reloadedPid = processId(
+      await client.request('command', {
+        sessionId: target.id,
+        command: { type: 'process_id_test' },
+      }),
+    )
+    assert.notEqual(reloadedPid, target.pid)
+    assert.equal(sessionsWithProcesses.some(({ pid }) => pid === reloadedPid), false)
+    const listed = await client.request('list', {})
+    assert.equal(sessionStatus(listed, target.id), 'idle')
+    assert.equal(sessionPath(listed, target.id), join(directory, `${target.id}.jsonl`))
+
+    const prompted = await client.request('command', {
+      sessionId: target.id,
+      command: { type: 'prompt', message: 'Keep working' },
+    })
+    assert.equal(prompted.ok, true)
+    const refused = await client.request('reload', { sessionId: target.id })
+    assert.equal(refused.ok, false)
+    assert.match(refused.error ?? '', /settle/)
+  } finally {
+    client.close()
+    await stopProcess(manager)
+    await rm(directory, { force: true, recursive: true })
+  }
+})
+
 test('renames a persisted session through Pi RPC', { timeout: 10_000 }, async () => {
   const directory = await mkdtemp(join(tmpdir(), 'pi-manager-'))
   const port = 45_000 + (process.pid % 10_000)

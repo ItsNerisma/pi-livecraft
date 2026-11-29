@@ -131,6 +131,7 @@ export interface ManagerRequest {
     | 'create'
     | 'open'
     | 'close'
+    | 'reload'
     | 'rename'
     | 'command'
     | 'improve_prompt'

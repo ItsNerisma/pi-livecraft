@@ -11,3 +11,7 @@ Sessions are created through `NewSessionDialog`, which reaches the host's native
 A `Search workspaces` field above the list narrows the sections through `filterWorkspaceGroups`, which matches the section name or full path, case-insensitively, and lists the sections whose name starts with the query first. Searching only filters: a match keeps its collapse state, its small mode, and its sessions. The query is transient component state: it is not persisted, and `Escape` clears it.
 
 Pure list, naming, filtering, and grouping rules live in `workspace-groups.ts`; the sibling-navigation rule lives in `sidebar-sessions.ts`. Focused coverage: `test/workspace-groups.test.ts`, `test/sidebar-sessions.test.ts`, `test/workspace-sidebar.test.ts`, `test/pi-session-store.test.ts`, and `test/folder-picker.test.ts`.
+
+## Session actions
+
+The context menu of a row renames it, reloads it, or closes it. Renaming goes through Pi's `set_session_name` RPC for a live session and through a disposable process for a history-only one. **Reload session** appears only for a live session: it replaces the Pi process with a fresh one that resumes the same persisted history, so code changed on disk is loaded again without losing the conversation. The manager refuses a reload while Pi is streaming, compacting, or waiting for a UI answer. Closing stops the process and keeps the history reopenable.

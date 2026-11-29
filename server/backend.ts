@@ -459,6 +459,20 @@ async function route(request: IncomingMessage, response: ServerResponse): Promis
     return
   }
 
+  const reloadMatch = url.pathname.match(/^\/api\/sessions\/([^/]+)\/reload$/)
+  if (method === 'POST' && reloadMatch) {
+    await readJsonBody(request)
+    sendJson(
+      response,
+      200,
+      await manager.request({
+        action: 'reload',
+        sessionId: decodeURIComponent(reloadMatch[1]),
+      }),
+    )
+    return
+  }
+
   const snapshotMatch = url.pathname.match(/^\/api\/sessions\/([^/]+)\/snapshot$/)
   if (method === 'GET' && snapshotMatch) {
     const sessionId = decodeURIComponent(snapshotMatch[1])

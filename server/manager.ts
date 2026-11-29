@@ -122,7 +122,8 @@ async function handleRequest(socket: Socket, value: unknown): Promise<void> {
   }
 
   const tracksActivity = value.action === 'create' || value.action === 'open'
-    || value.action === 'close' || value.action === 'rename' || value.action === 'command'
+    || value.action === 'close' || value.action === 'reload' || value.action === 'rename'
+    || value.action === 'command'
     || value.action === 'improve_prompt' || value.action === 'run_prompt'
   if (tracksActivity) activeRequests += 1
   try {
@@ -149,6 +150,7 @@ async function handleRequest(socket: Socket, value: unknown): Promise<void> {
     } else if (value.action === 'create') data = await createSession(value)
     else if (value.action === 'open') data = await openSession(value)
     else if (value.action === 'close') data = await closeSession(value)
+    else if (value.action === 'reload') data = await reloadSession(value)
     else if (value.action === 'rename') data = await renameSession(value)
     else if (value.action === 'improve_prompt') data = await improvePrompt(value)
     else if (value.action === 'run_prompt') data = await runPrompt(value)
@@ -347,7 +349,10 @@ async function openSession(request: ManagerRequest): Promise<SessionSummary> {
 }
 
 /** Reopens an exited session from its persisted Pi history before accepting a command. */
-async function resumeExitedSession(session: ManagedSession): Promise<ManagedSession> {
+async function resumeExitedSession(
+  session: ManagedSession,
+  { reuse = true }: { reuse?: boolean } = {},
+): Promise<ManagedSession> {
   if (session.summary.status !== 'exited') return session
   if (!session.summary.sessionPath)
     throw new Error('Pi session has no saved history to resume')
@@ -363,7 +368,7 @@ async function resumeExitedSession(session: ManagedSession): Promise<ManagedSess
   const previous = sessions.get(summary.id)
   const operation = (async (): Promise<ManagedSession> => {
     try {
-      await startSession(summary)
+      await startSession(summary, { reuse })
     } catch (error) {
       if (previous) sessions.set(summary.id, previous)
       throw error
@@ -402,6 +407,31 @@ async function closeSession(request: ManagerRequest): Promise<{ closed: true }> 
   return { closed: true }
 }
 
+/**
+ * Replaces a session's Pi process so code loaded at Pi startup applies again.
+ * The persisted history is resumed in a fresh process, never in a reused one.
+ */
+async function reloadSession(request: ManagerRequest): Promise<SessionSummary> {
+  if (typeof request.sessionId !== 'string') throw new Error('Session id is required')
+  const session = sessions.get(request.sessionId)
+  if (!session) throw new Error('Unknown session')
+  if (session.summary.status === 'exited') throw new Error('Pi session is not running')
+  if (session.summary.status === 'starting' || session.switching)
+    throw new Error('Pi session is starting')
+  if (!session.summary.sessionPath)
+    throw new Error('Pi session has no saved history to reload')
+  if (session.inFlightRequests > 0 || session.pendingUi.size > 0)
+    throw new Error('Pi session must settle before reloading')
+  if (piHasActiveWork(await requestPi(session, { type: 'get_state' }, 5_000)))
+    throw new Error('Pi session must settle before reloading')
+
+  // Marking it exited keeps the replaced process silent; its replacement announces itself.
+  session.summary.status = 'exited'
+  await session.pi.terminate()
+  const reloaded = await resumeExitedSession(session, { reuse: false })
+  return reloaded.summary
+}
+
 /** Renames a persisted session through a disposable public Pi RPC process. */
 async function renameSession(request: ManagerRequest): Promise<{ name: string }> {
   if (
@@ -425,11 +455,14 @@ async function renameSession(request: ManagerRequest): Promise<{ name: string }>
 }
 
 /** Keeps three workspace sessions alive and reuses only long-idle processes. */
-async function startSession(summary: SessionSummary): Promise<void> {
+async function startSession(
+  summary: SessionSummary,
+  { reuse = true }: { reuse?: boolean } = {},
+): Promise<void> {
   const openSessions = [...sessions.values()]
     .filter(({ summary: current }) => current.cwd === summary.cwd && current.status !== 'exited')
     .length
-  const reusable = openSessions >= minimumOpenSessionsPerWorkspace
+  const reusable = reuse && openSessions >= minimumOpenSessionsPerWorkspace
     ? [...sessions.values()].find((session) =>
       session.summary.cwd === summary.cwd
       && session.summary.status === 'idle'
@@ -735,7 +768,8 @@ function respond(socket: Socket, response: ManagerResponse): void {
 function isManagerRequest(value: unknown): value is ManagerRequest {
   if (!isObject(value) || typeof value.id !== 'string') return false
   return value.action === 'list' || value.action === 'create' || value.action === 'open'
-    || value.action === 'close' || value.action === 'rename' || value.action === 'command'
+    || value.action === 'close' || value.action === 'reload' || value.action === 'rename'
+    || value.action === 'command'
     || value.action === 'improve_prompt' || value.action === 'run_prompt'
     || value.action === 'status' || value.action === 'restart'
 }

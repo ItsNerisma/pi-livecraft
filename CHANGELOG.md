@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Create a session in any folder from one `New workspace` dialog that opens the host's native folder dialog, with recent workspaces and typed paths as fallbacks.
 - Add a session to an existing workspace from the `＋` button on its section.
 - Filter the workspace list with a `Search workspaces` field that matches section names and paths, listing prefix matches first.
+- Reload a live session from its context menu to load changed Pi code, keeping the conversation history.
 
 ### Changed
 
