@@ -820,7 +820,6 @@ const expectedExtensions = ${
       join(process.cwd(), 'pi-extensions/ask-user-question.ts'),
       join(process.cwd(), 'pi-extensions/plan.ts'),
       join(process.cwd(), 'pi-extensions/quotas.ts'),
-      join(process.cwd(), 'pi-extensions/request-opinions.ts'),
     ])
   }
 const extensionPaths = process.argv.flatMap((argument, index) =>
