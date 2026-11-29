@@ -5,6 +5,7 @@ These extensions are loaded into every persistent Pi session started by Pi Livec
 - `ask-user-question.ts` registers the structured questionnaire tool and bridges its versioned payload through Pi's extension UI protocol.
 - `plan.ts` registers the `update_plan` tool and returns the committed macro plan in its result `details`, which reach the browser without entering the model context. A plan that shares no step with the unfinished active one is rejected, so Pi must close the current plan before committing a different one. It also reports a stalled plan back to a busy turn once enough tool calls pass without an update, and reminds Pi once before it settles an unfinished plan it kept working on, so a finished run does not leave the panel paused.
 - `quotas.ts` registers the private `/livecraft-quotas` command and publishes normalized provider usage through a versioned status payload.
+- `request-opinions.ts` registers `request_opinions`, which runs two isolated sessions with the parent's active model and thinking level. The sessions share the same question, receive read-only workspace tools, and cannot load extensions or alter files.
 
 `server/pi-process.ts` owns the extension paths. These modules use Pi's public extension API and shared protocols only; they do not define Pi Livecraft HTTP routes.
 
