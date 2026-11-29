@@ -742,6 +742,13 @@ function App() {
       }
 
       const selected = sessionId === selectedIdRef.current
+      // pi-goal republishes its status bar on every goal change, including the clears and
+      // completions that happen outside a turn, so it is the only signal the goal banner can
+      // resync from once pi-goal stops emitting session events.
+      if (
+        selected && event.type === 'extension_ui_request' && event.method === 'setStatus'
+        && event.statusKey === 'pi-goal'
+      ) void refreshSnapshot(sessionId)
       if (selected && event.type === 'agent_settled') void refreshSessionQuotas(sessionId, true)
       handlePiEvent(sessionId, event, sequence)
       if (selected && event.type === 'agent_settled')
@@ -753,6 +760,7 @@ function App() {
       flushLiveUpdates,
       handlePiEvent,
       markSessionCompleted,
+      refreshSnapshot,
       refreshSessionQuotas,
       refreshSessions,
       scheduleGitRefresh,
