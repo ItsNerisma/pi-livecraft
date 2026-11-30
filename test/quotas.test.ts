@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { parseClaudeUsage, parseCopilotUsage, parseOpenAiUsage } from '../shared/quota-parsers.ts'
 import {
-  claudeUsageIntervalMs,
+  parseClaudeUsage,
+  parseCopilotUsage,
+  parseOpenAiUsage,
+  parseOpenCodeGoUsage,
+} from '../shared/quota-parsers.ts'
+import {
   quotaProviderRefreshAllowed,
   quotaRefreshAllowed,
+  usageMeterIntervalMs,
 } from '../shared/quota-refresh.ts'
 import { QuotaCache } from '../server/features/quotas/quota-cache.ts'
 import { quotaProviderForModel, railQuota } from '../src/features/quotas/quota-display.ts'
@@ -98,15 +103,32 @@ test('keeps only finite monthly Copilot quotas', () => {
   )
 })
 
+test('normalizes the OpenCode Go session, weekly, and monthly meters', () => {
+  assert.deepEqual(
+    parseOpenCodeGoUsage({
+      usage: {
+        rolling: { status: 'ok', percent: 30, resetsAt: '2026-11-21T15:00:00.000Z' },
+        weekly: { status: 'rate-limited', percent: 100, resetsAt: '2026-11-23T00:00:00.000Z' },
+        monthly: { status: 'ok', percent: 50, resetsAt: '2026-12-01T00:00:00.000Z' },
+      },
+    }),
+    [
+      { period: '5h', remainingPercent: 70, resetsAt: Date.parse('2026-11-21T15:00:00.000Z') },
+      { period: '7d', remainingPercent: 0, resetsAt: Date.parse('2026-11-23T00:00:00.000Z') },
+      { period: 'month', remainingPercent: 50, resetsAt: Date.parse('2026-12-01T00:00:00.000Z') },
+    ],
+  )
+})
+
 test('throttles automatic quota refreshes for 30 seconds but never manual ones', () => {
   assert.equal(quotaRefreshAllowed(10_000, true, 39_999), false)
   assert.equal(quotaRefreshAllowed(10_000, true, 40_000), true)
   assert.equal(quotaRefreshAllowed(39_999, false, 40_000), true)
 })
 
-test('keeps the Claude reading until its own longer interval elapses', () => {
-  assert.equal(quotaProviderRefreshAllowed(1_000, claudeUsageIntervalMs, 180_999), false)
-  assert.equal(quotaProviderRefreshAllowed(1_000, claudeUsageIntervalMs, 181_000), true)
+test('keeps a metered reading until its own longer interval elapses', () => {
+  assert.equal(quotaProviderRefreshAllowed(1_000, usageMeterIntervalMs, 180_999), false)
+  assert.equal(quotaProviderRefreshAllowed(1_000, usageMeterIntervalMs, 181_000), true)
 })
 
 test('shows the primary quota for the provider selected by the model', () => {
@@ -115,6 +137,13 @@ test('shows the primary quota for the provider selected by the model', () => {
       data: [{ period: '7d' as const, remainingPercent: 40 }, {
         period: '5h' as const,
         remainingPercent: 62.4,
+      }],
+      stale: false,
+    },
+    opencode: {
+      data: [{ period: '7d' as const, remainingPercent: 12 }, {
+        period: '5h' as const,
+        remainingPercent: 44,
       }],
       stale: false,
     },
@@ -131,6 +160,7 @@ test('shows the primary quota for the provider selected by the model', () => {
   }
 
   assert.equal(quotaProviderForModel('anthropic'), 'claude')
+  assert.equal(quotaProviderForModel('opencode-go'), 'opencode')
   assert.equal(quotaProviderForModel('openai-codex'), 'openai')
   assert.equal(quotaProviderForModel('github-copilot'), 'copilot')
   assert.equal(quotaProviderForModel('openrouter'), undefined)
@@ -139,6 +169,11 @@ test('shows the primary quota for the provider selected by the model', () => {
     label: `Anthropic Claude quota: ${formattedPercent.format(62.4)} % remaining`,
     stale: false,
     value: '62%',
+  })
+  assert.deepEqual(railQuota(quotas, 'opencode'), {
+    label: `OpenCode Go quota: ${formattedPercent.format(44)} % remaining`,
+    stale: false,
+    value: '44%',
   })
   assert.deepEqual(railQuota(quotas, 'openai'), {
     label: `OpenAI Codex quota: ${formattedPercent.format(74.6)} % remaining`,
@@ -197,6 +232,7 @@ function report(providers: Record<string, unknown> = {}): unknown {
     version: 2,
     refreshedAt: 100,
     claude: { connected: false },
+    opencode: { connected: false },
     openai: { connected: true, ok: true, data: [] },
     copilot: { connected: true, ok: true, data: [] },
     ...providers,

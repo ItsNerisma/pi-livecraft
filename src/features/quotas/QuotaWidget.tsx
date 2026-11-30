@@ -8,7 +8,7 @@ export function QuotaWidget(
 ) {
   const [refreshing, setRefreshing] = useState(false)
   const providers: QuotaProviderSnapshot<unknown>[] = quotas
-    ? [quotas.claude, quotas.openai, quotas.copilot]
+    ? [quotas.claude, quotas.opencode, quotas.openai, quotas.copilot]
     : []
   const visibleProviders = providers.filter(({ connected }) => connected !== false)
   const updatedAt = Math.max(0, ...visibleProviders.map(({ updatedAt }) => updatedAt ?? 0))
@@ -56,6 +56,9 @@ export function QuotaWidget(
             </ProviderSection>
             <ProviderSection name='OpenAI Codex' provider={quotas.openai}>
               <RateWindows windows={quotas.openai.data} />
+            </ProviderSection>
+            <ProviderSection name='OpenCode Go' provider={quotas.opencode}>
+              <RateWindows windows={quotas.opencode.data} />
             </ProviderSection>
             <ProviderSection name='GitHub Copilot' provider={quotas.copilot}>
               {quotas.copilot.data.map((window) => (
@@ -106,7 +109,7 @@ function RateWindows({ windows }: { windows: RateWindow[] }) {
   return windows.map((window) => (
     <div className='quota-row' key={window.period}>
       <div className='quota-row-copy'>
-        <strong>{window.period === '5h' ? '5-hour window' : '7-day window'}</strong>
+        <strong>{periodLabels[window.period]}</strong>
         <b>{formatPercent(window.remainingPercent)} remaining</b>
       </div>
       <QuotaBar
@@ -116,6 +119,13 @@ function RateWindows({ windows }: { windows: RateWindow[] }) {
       {window.resetsAt && <small>Reset {formatReset(window.resetsAt)}</small>}
     </div>
   ))
+}
+
+/** Names the plan window a meter measures, shared by every window-based provider. */
+const periodLabels: Record<RateWindow['period'], string> = {
+  '5h': '5-hour window',
+  '7d': '7-day window',
+  month: 'Monthly window',
 }
 
 function QuotaBar({ label, value }: { label: string; value: number }) {

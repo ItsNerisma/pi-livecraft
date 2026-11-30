@@ -221,7 +221,7 @@ export interface SessionSnapshot {
 
 /** Rate-limit window reported as remaining allowance, shared by percent-based providers. */
 export interface RateWindow {
-  period: '5h' | '7d'
+  period: '5h' | '7d' | 'month'
   remainingPercent: number
   resetsAt?: number
 }
@@ -244,6 +244,7 @@ export interface QuotaProviderSnapshot<T> {
 
 export interface QuotaSnapshot {
   claude: QuotaProviderSnapshot<RateWindow>
+  opencode: QuotaProviderSnapshot<RateWindow>
   openai: QuotaProviderSnapshot<RateWindow>
   copilot: QuotaProviderSnapshot<CopilotQuotaWindow>
   refreshing: boolean
@@ -261,6 +262,7 @@ export interface QuotaReport {
   version: 2
   refreshedAt: number
   claude: QuotaProviderReport<RateWindow>
+  opencode: QuotaProviderReport<RateWindow>
   openai: QuotaProviderReport<RateWindow>
   copilot: QuotaProviderReport<CopilotQuotaWindow>
 }

@@ -39,6 +39,13 @@ const claudeWindows: [string, RateWindow['period'], string][] = [
   ['seven_day', '7d', 'weekly_all'],
 ]
 
+/** Maps each OpenCode Go meter to the plan window it measures. */
+const openCodeWindows: [string, RateWindow['period']][] = [
+  ['rolling', '5h'],
+  ['weekly', '7d'],
+  ['monthly', 'month'],
+]
+
 /** Extracts the session and weekly windows from Claude's subscription usage response. */
 export function parseClaudeUsage(value: unknown): RateWindow[] {
   const root = object(value)
@@ -60,6 +67,19 @@ function claudeLimit(
   const limits = root.limits
   if (!Array.isArray(limits)) return undefined
   return limits.map(object).find((limit) => limit?.kind === kind)
+}
+
+/** Extracts the 5-hour, weekly, and monthly meters from OpenCode Go's usage response. */
+export function parseOpenCodeGoUsage(value: unknown): RateWindow[] {
+  const usage = object(object(value)?.usage)
+  if (!usage) return []
+  return openCodeWindows.flatMap(([key, period]): RateWindow[] => {
+    const meter = object(usage[key])
+    const used = numberField(meter, 'percent')
+    if (used === undefined) return []
+    const resetsAt = dateValue(meter?.resetsAt)
+    return [{ period, remainingPercent: clamp(100 - used), ...(resetsAt ? { resetsAt } : {}) }]
+  })
 }
 
 /** Extracts monthly quota buckets from GitHub Copilot's opaque quota response. */

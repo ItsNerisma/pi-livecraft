@@ -14,6 +14,7 @@ const emptyProvider = <T>(): QuotaProviderSnapshot<T> => ({ data: [], stale: fal
 /** Keeps each provider's last valid snapshot when the next one fails. */
 export class QuotaCache {
   #claude = emptyProvider<RateWindow>()
+  #opencode = emptyProvider<RateWindow>()
   #openai = emptyProvider<RateWindow>()
   #copilot = emptyProvider<CopilotQuotaWindow>()
   #refreshing = false
@@ -21,6 +22,7 @@ export class QuotaCache {
   snapshot(sessionRequired: boolean): QuotaSnapshot {
     return {
       claude: this.#claude,
+      opencode: this.#opencode,
       openai: this.#openai,
       copilot: this.#copilot,
       refreshing: this.#refreshing,
@@ -49,6 +51,7 @@ export class QuotaCache {
     const report = parseQuotaReport(parsed)
     if (!report) return false
     this.#claude = mergeProvider(this.#claude, report.claude, report.refreshedAt)
+    this.#opencode = mergeProvider(this.#opencode, report.opencode, report.refreshedAt)
     this.#openai = mergeProvider(this.#openai, report.openai, report.refreshedAt)
     this.#copilot = mergeProvider(this.#copilot, report.copilot, report.refreshedAt)
     this.#refreshing = false
@@ -78,14 +81,16 @@ function parseQuotaReport(value: unknown): QuotaReport | undefined {
     || !finiteNumber(report.refreshedAt)
   ) return undefined
   const claude = parseProvider(report.claude, parseRateWindow)
+  const opencode = parseProvider(report.opencode, parseRateWindow)
   const openai = parseProvider(report.openai, parseRateWindow)
   const copilot = parseProvider(report.copilot, parseCopilotWindow)
-  if (!claude || !openai || !copilot) return undefined
+  if (!claude || !opencode || !openai || !copilot) return undefined
   return {
     protocol: 'pi-livecraft.quotas',
     version: 2,
     refreshedAt: report.refreshedAt,
     claude,
+    opencode,
     openai,
     copilot,
   }
@@ -110,7 +115,8 @@ function parseProvider<T>(
 function parseRateWindow(value: unknown): RateWindow | undefined {
   const window = object(value)
   if (
-    (window?.period !== '5h' && window?.period !== '7d') || !finiteNumber(window.remainingPercent)
+    (window?.period !== '5h' && window?.period !== '7d' && window?.period !== 'month')
+    || !finiteNumber(window.remainingPercent)
   ) return undefined
   const resetsAt = finiteNumber(window.resetsAt) ? window.resetsAt : undefined
   return {

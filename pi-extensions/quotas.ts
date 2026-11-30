@@ -1,10 +1,15 @@
 import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent'
 import { isObject } from '../shared/is-object.ts'
-import { parseClaudeUsage, parseCopilotUsage, parseOpenAiUsage } from '../shared/quota-parsers.ts'
 import {
-  claudeUsageIntervalMs,
+  parseClaudeUsage,
+  parseCopilotUsage,
+  parseOpenAiUsage,
+  parseOpenCodeGoUsage,
+} from '../shared/quota-parsers.ts'
+import {
   quotaProviderRefreshAllowed,
   quotaRefreshAllowed,
+  usageMeterIntervalMs,
 } from '../shared/quota-refresh.ts'
 import type {
   CopilotQuotaWindow,
@@ -16,8 +21,8 @@ import type {
 const statusKey = 'pi-livecraft.quotas'
 const timeoutMs = 15_000
 
-/** Keeps the last Claude reading so a refresh never breaches that endpoint's request budget. */
-interface ClaudeUsageCache {
+/** Keeps a metered reading so a refresh never breaches that endpoint's request budget. */
+interface MeteredReading {
   fetchedAt: number
   report?: QuotaProviderReport<RateWindow>
 }
@@ -27,7 +32,8 @@ export default function registerQuotas(pi: ExtensionAPI): void {
   let lastRefreshAt = 0
   let lastReport: QuotaReport | undefined
   let pendingRefresh: Promise<void> | undefined
-  const claudeUsage: ClaudeUsageCache = { fetchedAt: 0 }
+  const claudeUsage: MeteredReading = { fetchedAt: 0 }
+  const openCodeUsage: MeteredReading = { fetchedAt: 0 }
 
   /** Deduplicates requests and spaces automatic snapshots without limiting manual clicks. */
   function refresh(ctx: ExtensionContext, automatic: boolean): Promise<void> {
@@ -37,7 +43,7 @@ export default function registerQuotas(pi: ExtensionAPI): void {
       return Promise.resolve()
     }
     lastRefreshAt = now
-    pendingRefresh ??= publishQuotaReport(ctx, claudeUsage)
+    pendingRefresh ??= publishQuotaReport(ctx, claudeUsage, openCodeUsage)
       .then((report) => {
         lastReport = report
       })
@@ -58,10 +64,12 @@ export default function registerQuotas(pi: ExtensionAPI): void {
 
 async function publishQuotaReport(
   ctx: ExtensionContext,
-  claudeUsage: ClaudeUsageCache,
+  claudeUsage: MeteredReading,
+  openCodeUsage: MeteredReading,
 ): Promise<QuotaReport> {
-  const [claude, openai, copilot] = await Promise.all([
-    readClaudeQuotas(ctx, claudeUsage),
+  const [claude, opencode, openai, copilot] = await Promise.all([
+    readMetered(claudeUsage, () => fetchClaudeQuotas(ctx)),
+    readMetered(openCodeUsage, () => fetchOpenCodeGoQuotas(ctx)),
     fetchOpenAiQuotas(ctx),
     fetchCopilotQuotas(ctx),
   ])
@@ -70,6 +78,7 @@ async function publishQuotaReport(
     version: 2,
     refreshedAt: Date.now(),
     claude,
+    opencode,
     openai,
     copilot,
   }
@@ -77,17 +86,39 @@ async function publishQuotaReport(
   return report
 }
 
-/** Reuses the last Claude reading until its own minimum interval has elapsed. */
-async function readClaudeQuotas(
-  ctx: ExtensionContext,
-  cache: ClaudeUsageCache,
+/** Reuses a metered reading until its own minimum interval has elapsed. */
+async function readMetered(
+  cache: MeteredReading,
+  read: () => Promise<QuotaProviderReport<RateWindow>>,
 ): Promise<QuotaProviderReport<RateWindow>> {
   const now = Date.now()
-  if (!quotaProviderRefreshAllowed(cache.fetchedAt, claudeUsageIntervalMs, now))
-    return cache.report ?? failure('Claude usage has not been read yet.')
+  if (!quotaProviderRefreshAllowed(cache.fetchedAt, usageMeterIntervalMs, now))
+    return cache.report ?? failure('The usage meter has not been read yet.')
   cache.fetchedAt = now
-  cache.report = await fetchClaudeQuotas(ctx)
+  cache.report = await read()
   return cache.report
+}
+
+/** Reads OpenCode Go meters; a key without the plan is reported as not connected. */
+async function fetchOpenCodeGoQuotas(
+  ctx: ExtensionContext,
+): Promise<QuotaProviderReport<RateWindow>> {
+  try {
+    const token = (await ctx.modelRegistry.getProviderAuth('opencode-go'))?.auth.apiKey
+    if (!token) return disconnected()
+    const response = await fetch('https://opencode.ai/inference/go/v1/usage', {
+      headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+      signal: AbortSignal.timeout(timeoutMs),
+    })
+    const data: unknown = await response.json().catch(() => undefined)
+    if (!response.ok) {
+      if (errorType(data) === 'EntitlementError') return disconnected()
+      throw new Error(`HTTP ${response.status}`)
+    }
+    return { connected: true, ok: true, data: parseOpenCodeGoUsage(data) }
+  } catch (error) {
+    return failure(fetchError(error, 'Unable to fetch OpenCode Go quotas.'))
+  }
 }
 
 /** Reads subscription windows through the undocumented Claude usage endpoint. */
@@ -191,6 +222,11 @@ function object(value: unknown): Record<string, unknown> | undefined {
 function stringField(value: unknown, key: string): string | undefined {
   const field = object(value)?.[key]
   return typeof field === 'string' && field ? field : undefined
+}
+
+/** Reads the documented error type of a refused usage request. */
+function errorType(value: unknown): string | undefined {
+  return stringField(object(value)?.error, 'type')
 }
 
 /** A provider Pi holds no subscription credential for, which the interface hides. */

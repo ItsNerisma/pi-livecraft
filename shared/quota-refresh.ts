@@ -1,7 +1,7 @@
 const automaticRefreshIntervalMs = 30_000
 
-/** Claude's undocumented usage endpoint has a small request budget and rate-limits aggressively. */
-export const claudeUsageIntervalMs = 180_000
+/** Usage endpoints that meter a plan tolerate few requests, so they keep their last reading longer. */
+export const usageMeterIntervalMs = 180_000
 
 export function quotaRefreshAllowed(
   lastRefreshAt: number,

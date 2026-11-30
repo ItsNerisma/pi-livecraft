@@ -1,6 +1,6 @@
 import type { QuotaSnapshot, RateWindow } from '../../../shared/types.ts'
 
-export type QuotaProvider = 'claude' | 'openai' | 'copilot'
+export type QuotaProvider = 'claude' | 'opencode' | 'openai' | 'copilot'
 
 export interface RailQuota {
   label: string
@@ -10,11 +10,13 @@ export interface RailQuota {
 
 const providerLabels: Record<Exclude<QuotaProvider, 'copilot'>, string> = {
   claude: 'Anthropic Claude',
+  opencode: 'OpenCode Go',
   openai: 'OpenAI Codex',
 }
 
 export function quotaProviderForModel(provider: unknown): QuotaProvider | undefined {
   if (provider === 'anthropic') return 'claude'
+  if (provider === 'opencode-go') return 'opencode'
   if (provider === 'openai-codex') return 'openai'
   if (provider === 'github-copilot') return 'copilot'
   return undefined

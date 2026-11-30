@@ -4,9 +4,9 @@ The quotas widget gives a quick answer to a practical question: how much of the 
 
 ## What it shows
 
-- Anthropic Claude and OpenAI Codex five-hour and seven-day windows, with the remaining percentage and reset time;
+- Anthropic Claude, OpenAI Codex, and OpenCode Go five-hour and seven-day windows, with the remaining percentage and reset time; OpenCode Go adds its monthly window;
 - GitHub Copilot usage categories, with used and total values plus reset times when available;
-- only providers Pi holds a subscription credential for: a provider without an OAuth credential is hidden, so an API-key setup never shows a section it cannot read;
+- only providers Pi can read: the subscription providers need an OAuth credential, OpenCode Go needs an API key with a Go plan, and anything else stays hidden;
 - when the reading was last updated;
 - a stale marker when the latest refresh failed but an older valid reading is still available;
 - provider errors without hiding valid data from the other provider.
@@ -17,9 +17,9 @@ The widget never invents a missing limit or treats absent data as zero. An open 
 
 The refresh button asks Pi for a new provider report and remains disabled while that request is running. The backend deduplicates concurrent refreshes and restores cached readings after its own restart.
 
-Claude usage comes from an undocumented Anthropic endpoint that tolerates few requests, so the extension keeps its last reading for three minutes. A refused request leaves that reading marked stale instead of clearing it.
+Claude and OpenCode Go report through metered endpoints that tolerate few requests, so the extension keeps each of those readings for three minutes. A refused request leaves that reading marked stale instead of clearing it.
 
-For the rail summary, Claude and Codex prefer their five-hour window. Copilot uses the first quota category returned by its provider report. A stale rail value carries an additional warning marker.
+For the rail summary, Claude, Codex, and OpenCode Go prefer their five-hour window. Copilot uses the first quota category returned by its provider report. A stale rail value carries an additional warning marker.
 
 ## Ownership and data flow
 
