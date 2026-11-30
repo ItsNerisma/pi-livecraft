@@ -15,25 +15,49 @@
 .quota-provider:last-child {
   border-bottom: 0;
 }
+/* Full-bleed band, so the highlighted rows keep the columns of every other section. */
+.quota-provider-active {
+  margin: 12px -14px;
+  border-bottom: 0;
+  padding: 14px 14px 16px;
+  background: var(--accent-soft);
+}
 .quota-provider-heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   margin-bottom: 13px;
 }
 .quota-provider-heading h2 {
+  min-width: 0;
   margin: 0;
+  overflow: hidden;
   font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.quota-provider-heading span {
+.quota-provider-flags {
+  display: flex;
   flex: 0 0 auto;
+  align-items: center;
+  gap: 5px;
+}
+.quota-provider-flags span {
   border-radius: 10px;
   padding: 3px 6px;
-  background: var(--danger-soft);
-  color: var(--danger);
   font-size: 9px;
   font-weight: 700;
+  white-space: nowrap;
+}
+.quota-flag-current {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.quota-flag-stale {
+  background: var(--danger-soft);
+  color: var(--danger);
 }
 .quota-row + .quota-row {
   margin-top: 17px;

@@ -1,10 +1,15 @@
 import { useState } from 'react'
 import { Tooltip } from '../../components/Tooltip.tsx'
 import type { QuotaProviderSnapshot, QuotaSnapshot, RateWindow } from '../../../shared/types.ts'
+import type { QuotaProvider } from './quota-display.ts'
 
 /** Displays normalized quota readings without deducing absent quota from provider responses. */
 export function QuotaWidget(
-  { quotas, onRefresh }: { quotas: QuotaSnapshot | null; onRefresh: () => Promise<void> },
+  { activeProvider, quotas, onRefresh }: {
+    activeProvider: QuotaProvider | undefined
+    quotas: QuotaSnapshot | null
+    onRefresh: () => Promise<void>
+  },
 ) {
   const [refreshing, setRefreshing] = useState(false)
   const providers: QuotaProviderSnapshot<unknown>[] = quotas
@@ -51,16 +56,32 @@ export function QuotaWidget(
             {visibleProviders.length === 0 && (
               <p className='quota-empty'>Connect a provider in Pi to read quotas.</p>
             )}
-            <ProviderSection name='Anthropic Claude' provider={quotas.claude}>
+            <ProviderSection
+              active={activeProvider === 'claude'}
+              name='Anthropic Claude'
+              provider={quotas.claude}
+            >
               <RateWindows windows={quotas.claude.data} />
             </ProviderSection>
-            <ProviderSection name='OpenAI Codex' provider={quotas.openai}>
+            <ProviderSection
+              active={activeProvider === 'openai'}
+              name='OpenAI Codex'
+              provider={quotas.openai}
+            >
               <RateWindows windows={quotas.openai.data} />
             </ProviderSection>
-            <ProviderSection name='OpenCode Go' provider={quotas.opencode}>
+            <ProviderSection
+              active={activeProvider === 'opencode'}
+              name='OpenCode Go'
+              provider={quotas.opencode}
+            >
               <RateWindows windows={quotas.opencode.data} />
             </ProviderSection>
-            <ProviderSection name='GitHub Copilot' provider={quotas.copilot}>
+            <ProviderSection
+              active={activeProvider === 'copilot'}
+              name='GitHub Copilot'
+              provider={quotas.copilot}
+            >
               {quotas.copilot.data.map((window) => (
                 <div className='quota-row' key={window.name}>
                   <div className='quota-row-copy'>
@@ -83,7 +104,8 @@ export function QuotaWidget(
 }
 
 function ProviderSection(
-  { children, name, provider }: {
+  { active = false, children, name, provider }: {
+    active?: boolean
     children: React.ReactNode
     name: string
     provider: QuotaProviderSnapshot<unknown>
@@ -91,10 +113,16 @@ function ProviderSection(
 ) {
   if (provider.connected === false) return null
   return (
-    <section className='quota-provider' aria-label={name}>
+    <section
+      className={`quota-provider${active ? ' quota-provider-active' : ''}`}
+      aria-label={name}
+    >
       <div className='quota-provider-heading'>
         <h2>{name}</h2>
-        {provider.stale && <span>Stale reading</span>}
+        <div className='quota-provider-flags'>
+          {active && <span className='quota-flag-current'>Current model</span>}
+          {provider.stale && <span className='quota-flag-stale'>Stale reading</span>}
+        </div>
       </div>
       {children}
       {provider.data.length === 0 && !provider.error && (

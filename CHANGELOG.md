@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The quotas panel marks the section matching the model used in the current session.
 - The quotas widget hides providers Pi holds no subscription credential for instead of showing an empty section.
 - The active workspace now follows the selected session instead of being chosen separately; Git, todos, quotas, terminal, prompt templates, and the right sidebar follow it.
 - Startup no longer selects a session automatically: the previous selection is restored when its Pi process is still alive.

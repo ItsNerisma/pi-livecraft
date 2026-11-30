@@ -215,7 +215,11 @@ export function RightSidebar({
               />
             )}
             {activeWidget === 'quotas' && (
-              <QuotaWidget onRefresh={onQuotaRefresh} quotas={quotas} />
+              <QuotaWidget
+                activeProvider={currentQuotaProvider}
+                onRefresh={onQuotaRefresh}
+                quotas={quotas}
+              />
             )}
             {activeWidget === 'todo' && (
               <TodoWidget

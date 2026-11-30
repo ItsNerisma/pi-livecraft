@@ -6,6 +6,7 @@ The quotas widget gives a quick answer to a practical question: how much of the 
 
 - Anthropic Claude, OpenAI Codex, and OpenCode Go five-hour and seven-day windows, with the remaining percentage and reset time; OpenCode Go adds its monthly window;
 - GitHub Copilot usage categories, with used and total values plus reset times when available;
+- the section matching the provider of the model used in the current session, marked `Current model` and tinted so the relevant allowance stands out while the order stays stable;
 - only providers Pi can read: the subscription providers need an OAuth credential, OpenCode Go needs an API key with a Go plan, and anything else stays hidden;
 - when the reading was last updated;
 - a stale marker when the latest refresh failed but an older valid reading is still available;
