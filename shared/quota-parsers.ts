@@ -1,8 +1,8 @@
-import type { CopilotQuotaWindow, OpenAiQuotaWindow } from './types.ts'
+import type { CopilotQuotaWindow, RateWindow } from './types.ts'
 import { isObject } from './is-object.ts'
 
 /** Extracts rate-limit windows from OpenAI's opaque quota response. */
-export function parseOpenAiUsage(value: unknown): OpenAiQuotaWindow[] {
+export function parseOpenAiUsage(value: unknown): RateWindow[] {
   const root = object(value)
   const rateLimit = object(root?.rate_limit) ?? object(root?.rate_limits)
   if (!rateLimit) return []
@@ -15,10 +15,10 @@ export function parseOpenAiUsage(value: unknown): OpenAiQuotaWindow[] {
     ) ?? object(rateLimit.weekly),
   ]
   return candidates
-    .flatMap((window, index): OpenAiQuotaWindow[] => {
+    .flatMap((window, index): RateWindow[] => {
       if (!window) return []
       const seconds = numberField(window, 'limit_window_seconds')
-      const period: OpenAiQuotaWindow['period'] = seconds && seconds >= 6 * 24 * 60 * 60
+      const period: RateWindow['period'] = seconds && seconds >= 6 * 24 * 60 * 60
         ? '7d'
         : index === 0
         ? '5h'
@@ -31,6 +31,35 @@ export function parseOpenAiUsage(value: unknown): OpenAiQuotaWindow[] {
     .filter((window, index, windows) =>
       windows.findIndex(({ period }) => period === window.period) === index
     )
+}
+
+/** Maps each reported window to the flat bucket and the newer `limits` entry that may replace it. */
+const claudeWindows: [string, RateWindow['period'], string][] = [
+  ['five_hour', '5h', 'session'],
+  ['seven_day', '7d', 'weekly_all'],
+]
+
+/** Extracts the session and weekly windows from Claude's subscription usage response. */
+export function parseClaudeUsage(value: unknown): RateWindow[] {
+  const root = object(value)
+  if (!root) return []
+  return claudeWindows.flatMap(([key, period, limitKind]): RateWindow[] => {
+    const bucket = object(root[key])
+    const limit = claudeLimit(root, limitKind)
+    const used = numberField(bucket, 'utilization') ?? numberField(limit, 'percent')
+    if (used === undefined) return []
+    const resetsAt = dateValue(bucket?.resets_at ?? limit?.resets_at)
+    return [{ period, remainingPercent: clamp(100 - used), ...(resetsAt ? { resetsAt } : {}) }]
+  })
+}
+
+function claudeLimit(
+  root: Record<string, unknown>,
+  kind: string,
+): Record<string, unknown> | undefined {
+  const limits = root.limits
+  if (!Array.isArray(limits)) return undefined
+  return limits.map(object).find((limit) => limit?.kind === kind)
 }
 
 /** Extracts monthly quota buckets from GitHub Copilot's opaque quota response. */

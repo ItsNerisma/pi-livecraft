@@ -14,9 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add a session to an existing workspace from the `＋` button on its section.
 - Filter the workspace list with a `Search workspaces` field that matches section names and paths, listing prefix matches first.
 - Reload a live session from its context menu to load changed Pi code, keeping the conversation history.
+- Show Anthropic Claude subscription windows in the quotas widget next to Codex and Copilot.
 
 ### Changed
 
+- The quotas widget hides providers Pi holds no subscription credential for instead of showing an empty section.
 - The active workspace now follows the selected session instead of being chosen separately; Git, todos, quotas, terminal, prompt templates, and the right sidebar follow it.
 - Startup no longer selects a session automatically: the previous selection is restored when its Pi process is still alive.
 - A fresh browser unfolds only the three most recent workspaces; older sections start collapsed and that layout is kept for later launches.

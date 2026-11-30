@@ -2,23 +2,25 @@ import { isObject } from '../../../shared/is-object.ts'
 import type {
   CopilotQuotaWindow,
   JsonObject,
-  OpenAiQuotaWindow,
   QuotaProviderReport,
   QuotaProviderSnapshot,
   QuotaReport,
   QuotaSnapshot,
+  RateWindow,
 } from '../../../shared/types.ts'
 
 const emptyProvider = <T>(): QuotaProviderSnapshot<T> => ({ data: [], stale: false })
 
 /** Keeps each provider's last valid snapshot when the next one fails. */
 export class QuotaCache {
-  #openai = emptyProvider<OpenAiQuotaWindow>()
+  #claude = emptyProvider<RateWindow>()
+  #openai = emptyProvider<RateWindow>()
   #copilot = emptyProvider<CopilotQuotaWindow>()
   #refreshing = false
 
   snapshot(sessionRequired: boolean): QuotaSnapshot {
     return {
+      claude: this.#claude,
       openai: this.#openai,
       copilot: this.#copilot,
       refreshing: this.#refreshing,
@@ -46,6 +48,7 @@ export class QuotaCache {
     }
     const report = parseQuotaReport(parsed)
     if (!report) return false
+    this.#claude = mergeProvider(this.#claude, report.claude, report.refreshedAt)
     this.#openai = mergeProvider(this.#openai, report.openai, report.refreshedAt)
     this.#copilot = mergeProvider(this.#copilot, report.copilot, report.refreshedAt)
     this.#refreshing = false
@@ -58,23 +61,31 @@ function mergeProvider<T>(
   report: QuotaProviderReport<T>,
   updatedAt: number,
 ): QuotaProviderSnapshot<T> {
-  if (report.ok) return { data: report.data, updatedAt, stale: false }
-  return { ...current, stale: current.updatedAt !== undefined, error: report.error }
+  if (!report.connected) return { data: [], stale: false, connected: false }
+  if (report.ok) return { data: report.data, updatedAt, stale: false, connected: true }
+  return {
+    ...current,
+    stale: current.updatedAt !== undefined,
+    connected: true,
+    error: report.error,
+  }
 }
 
 function parseQuotaReport(value: unknown): QuotaReport | undefined {
   const report = object(value)
   if (
-    report?.protocol !== 'pi-livecraft.quotas' || report.version !== 1
+    report?.protocol !== 'pi-livecraft.quotas' || report.version !== 2
     || !finiteNumber(report.refreshedAt)
   ) return undefined
-  const openai = parseProvider(report.openai, parseOpenAiWindow)
+  const claude = parseProvider(report.claude, parseRateWindow)
+  const openai = parseProvider(report.openai, parseRateWindow)
   const copilot = parseProvider(report.copilot, parseCopilotWindow)
-  if (!openai || !copilot) return undefined
+  if (!claude || !openai || !copilot) return undefined
   return {
     protocol: 'pi-livecraft.quotas',
-    version: 1,
+    version: 2,
     refreshedAt: report.refreshedAt,
+    claude,
     openai,
     copilot,
   }
@@ -85,17 +96,18 @@ function parseProvider<T>(
   parseItem: (value: unknown) => T | undefined,
 ): QuotaProviderReport<T> | undefined {
   const provider = object(value)
-  if (provider?.ok === false && typeof provider.error === 'string')
-    return {
-      ok: false,
-      error: provider.error.slice(0, 300),
-    }
-  if (provider?.ok !== true || !Array.isArray(provider.data)) return undefined
+  if (provider?.connected === false) return { connected: false }
+  if (provider?.connected !== true) return undefined
+  if (provider.ok === false && typeof provider.error === 'string')
+    return { connected: true, ok: false, error: provider.error.slice(0, 300) }
+  if (provider.ok !== true || !Array.isArray(provider.data)) return undefined
   const data = provider.data.map(parseItem)
-  return data.every((item): item is T => item !== undefined) ? { ok: true, data } : undefined
+  return data.every((item): item is T => item !== undefined)
+    ? { connected: true, ok: true, data }
+    : undefined
 }
 
-function parseOpenAiWindow(value: unknown): OpenAiQuotaWindow | undefined {
+function parseRateWindow(value: unknown): RateWindow | undefined {
   const window = object(value)
   if (
     (window?.period !== '5h' && window?.period !== '7d') || !finiteNumber(window.remainingPercent)

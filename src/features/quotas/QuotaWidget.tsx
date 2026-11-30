@@ -1,13 +1,17 @@
 import { useState } from 'react'
 import { Tooltip } from '../../components/Tooltip.tsx'
-import type { QuotaProviderSnapshot, QuotaSnapshot } from '../../../shared/types.ts'
+import type { QuotaProviderSnapshot, QuotaSnapshot, RateWindow } from '../../../shared/types.ts'
 
 /** Displays normalized quota readings without deducing absent quota from provider responses. */
 export function QuotaWidget(
   { quotas, onRefresh }: { quotas: QuotaSnapshot | null; onRefresh: () => Promise<void> },
 ) {
   const [refreshing, setRefreshing] = useState(false)
-  const updatedAt = Math.max(quotas?.openai.updatedAt ?? 0, quotas?.copilot.updatedAt ?? 0)
+  const providers: QuotaProviderSnapshot<unknown>[] = quotas
+    ? [quotas.claude, quotas.openai, quotas.copilot]
+    : []
+  const visibleProviders = providers.filter(({ connected }) => connected !== false)
+  const updatedAt = Math.max(0, ...visibleProviders.map(({ updatedAt }) => updatedAt ?? 0))
 
   /** Keeps the button disabled until the manual refresh completes, whether success or error. */
   async function refresh(): Promise<void> {
@@ -44,20 +48,14 @@ export function QuotaWidget(
             {quotas.sessionRequired && (
               <p className='quota-empty'>Open a Pi session to read quotas.</p>
             )}
+            {visibleProviders.length === 0 && (
+              <p className='quota-empty'>Connect a provider in Pi to read quotas.</p>
+            )}
+            <ProviderSection name='Anthropic Claude' provider={quotas.claude}>
+              <RateWindows windows={quotas.claude.data} />
+            </ProviderSection>
             <ProviderSection name='OpenAI Codex' provider={quotas.openai}>
-              {quotas.openai.data.map((window) => (
-                <div className='quota-row' key={window.period}>
-                  <div className='quota-row-copy'>
-                    <strong>{window.period === '5h' ? '5-hour window' : '7-day window'}</strong>
-                    <b>{formatPercent(window.remainingPercent)} remaining</b>
-                  </div>
-                  <QuotaBar
-                    label={`${formatPercent(window.remainingPercent)} remaining`}
-                    value={window.remainingPercent}
-                  />
-                  {window.resetsAt && <small>Reset {formatReset(window.resetsAt)}</small>}
-                </div>
-              ))}
+              <RateWindows windows={quotas.openai.data} />
             </ProviderSection>
             <ProviderSection name='GitHub Copilot' provider={quotas.copilot}>
               {quotas.copilot.data.map((window) => (
@@ -88,6 +86,7 @@ function ProviderSection(
     provider: QuotaProviderSnapshot<unknown>
   },
 ) {
+  if (provider.connected === false) return null
   return (
     <section className='quota-provider' aria-label={name}>
       <div className='quota-provider-heading'>
@@ -101,6 +100,22 @@ function ProviderSection(
       {provider.error && <p className='quota-error' role='status'>{provider.error}</p>}
     </section>
   )
+}
+
+function RateWindows({ windows }: { windows: RateWindow[] }) {
+  return windows.map((window) => (
+    <div className='quota-row' key={window.period}>
+      <div className='quota-row-copy'>
+        <strong>{window.period === '5h' ? '5-hour window' : '7-day window'}</strong>
+        <b>{formatPercent(window.remainingPercent)} remaining</b>
+      </div>
+      <QuotaBar
+        label={`${formatPercent(window.remainingPercent)} remaining`}
+        value={window.remainingPercent}
+      />
+      {window.resetsAt && <small>Reset {formatReset(window.resetsAt)}</small>}
+    </div>
+  ))
 }
 
 function QuotaBar({ label, value }: { label: string; value: number }) {

@@ -219,7 +219,8 @@ export interface SessionSnapshot {
   liveEvents: Array<{ data: JsonObject; sequence: number }>
 }
 
-export interface OpenAiQuotaWindow {
+/** Rate-limit window reported as remaining allowance, shared by percent-based providers. */
+export interface RateWindow {
   period: '5h' | '7d'
   remainingPercent: number
   resetsAt?: number
@@ -236,24 +237,30 @@ export interface QuotaProviderSnapshot<T> {
   data: T[]
   updatedAt?: number
   stale: boolean
+  /** Absent until Pi reports whether the provider holds a subscription credential. */
+  connected?: boolean
   error?: string
 }
 
 export interface QuotaSnapshot {
-  openai: QuotaProviderSnapshot<OpenAiQuotaWindow>
+  claude: QuotaProviderSnapshot<RateWindow>
+  openai: QuotaProviderSnapshot<RateWindow>
   copilot: QuotaProviderSnapshot<CopilotQuotaWindow>
   refreshing: boolean
   sessionRequired: boolean
 }
 
+/** Provider reading plus whether Pi holds a subscription credential for it. */
 export type QuotaProviderReport<T> =
-  | { ok: true; data: T[] }
-  | { ok: false; error: string }
+  | { connected: true; ok: true; data: T[] }
+  | { connected: true; ok: false; error: string }
+  | { connected: false }
 
 export interface QuotaReport {
   protocol: 'pi-livecraft.quotas'
-  version: 1
+  version: 2
   refreshedAt: number
-  openai: QuotaProviderReport<OpenAiQuotaWindow>
+  claude: QuotaProviderReport<RateWindow>
+  openai: QuotaProviderReport<RateWindow>
   copilot: QuotaProviderReport<CopilotQuotaWindow>
 }

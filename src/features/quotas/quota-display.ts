@@ -1,6 +1,6 @@
-import type { QuotaSnapshot } from '../../../shared/types.ts'
+import type { QuotaSnapshot, RateWindow } from '../../../shared/types.ts'
 
-export type QuotaProvider = 'openai' | 'copilot'
+export type QuotaProvider = 'claude' | 'openai' | 'copilot'
 
 export interface RailQuota {
   label: string
@@ -8,7 +8,13 @@ export interface RailQuota {
   value: string
 }
 
+const providerLabels: Record<Exclude<QuotaProvider, 'copilot'>, string> = {
+  claude: 'Anthropic Claude',
+  openai: 'OpenAI Codex',
+}
+
 export function quotaProviderForModel(provider: unknown): QuotaProvider | undefined {
+  if (provider === 'anthropic') return 'claude'
   if (provider === 'openai-codex') return 'openai'
   if (provider === 'github-copilot') return 'copilot'
   return undefined
@@ -20,28 +26,39 @@ export function railQuota(
   provider: QuotaProvider | undefined,
 ): RailQuota | undefined {
   if (!quotas || !provider) return undefined
-  if (provider === 'openai') {
-    const window = quotas.openai.data.find(({ period }) => period === '5h') ?? quotas.openai.data[0]
-    return window && {
-      label: `OpenAI Codex quota: ${formatPercent(window.remainingPercent)} remaining`,
-      stale: quotas.openai.stale,
-      value: `${Math.round(window.remainingPercent)}%`,
+  if (provider === 'copilot') {
+    const window = quotas.copilot.data[0]
+    if (!window) return undefined
+    const remaining = bounded((window.limit - window.used) / window.limit * 100)
+    return {
+      label: `GitHub Copilot quota: ${formatPercent(remaining)} remaining`,
+      stale: quotas.copilot.stale,
+      value: `${Math.round(remaining)}%`,
     }
   }
 
-  const window = quotas.copilot.data[0]
+  const report = quotas[provider]
+  const window = preferredWindow(report.data)
   if (!window) return undefined
-  const remainingPercent = (window.limit - window.used) / window.limit * 100
+  const remaining = bounded(window.remainingPercent)
   return {
-    label: `GitHub Copilot quota: ${formatPercent(remainingPercent)} remaining`,
-    stale: quotas.copilot.stale,
-    value: `${Math.round(Math.max(0, Math.min(100, remainingPercent)))}%`,
+    label: `${providerLabels[provider]} quota: ${formatPercent(remaining)} remaining`,
+    stale: report.stale,
+    value: `${Math.round(remaining)}%`,
   }
+}
+
+/** Prefers the five-hour window and falls back to whichever window the provider reported first. */
+function preferredWindow(windows: RateWindow[]): RateWindow | undefined {
+  return windows.find(({ period }) => period === '5h') ?? windows[0]
+}
+
+function bounded(value: number): number {
+  return Math.max(0, Math.min(100, value))
 }
 
 function formatPercent(value: number): string {
   return `${
-    new Intl.NumberFormat(navigator.language, { maximumFractionDigits: 1 }).format(Math
-      .max(0, Math.min(100, value)))
+    new Intl.NumberFormat(navigator.language, { maximumFractionDigits: 1 }).format(value)
   } %`
 }

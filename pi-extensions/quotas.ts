@@ -1,22 +1,33 @@
 import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent'
 import { isObject } from '../shared/is-object.ts'
-import { parseCopilotUsage, parseOpenAiUsage } from '../shared/quota-parsers.ts'
-import { quotaRefreshAllowed } from '../shared/quota-refresh.ts'
+import { parseClaudeUsage, parseCopilotUsage, parseOpenAiUsage } from '../shared/quota-parsers.ts'
+import {
+  claudeUsageIntervalMs,
+  quotaProviderRefreshAllowed,
+  quotaRefreshAllowed,
+} from '../shared/quota-refresh.ts'
 import type {
   CopilotQuotaWindow,
-  OpenAiQuotaWindow,
   QuotaProviderReport,
   QuotaReport,
+  RateWindow,
 } from '../shared/types.ts'
 
 const statusKey = 'pi-livecraft.quotas'
 const timeoutMs = 15_000
+
+/** Keeps the last Claude reading so a refresh never breaches that endpoint's request budget. */
+interface ClaudeUsageCache {
+  fetchedAt: number
+  report?: QuotaProviderReport<RateWindow>
+}
 
 /** Registers a silent RPC command that publishes only normalized quotas to Pi Livecraft. */
 export default function registerQuotas(pi: ExtensionAPI): void {
   let lastRefreshAt = 0
   let lastReport: QuotaReport | undefined
   let pendingRefresh: Promise<void> | undefined
+  const claudeUsage: ClaudeUsageCache = { fetchedAt: 0 }
 
   /** Deduplicates requests and spaces automatic snapshots without limiting manual clicks. */
   function refresh(ctx: ExtensionContext, automatic: boolean): Promise<void> {
@@ -26,7 +37,7 @@ export default function registerQuotas(pi: ExtensionAPI): void {
       return Promise.resolve()
     }
     lastRefreshAt = now
-    pendingRefresh ??= publishQuotaReport(ctx)
+    pendingRefresh ??= publishQuotaReport(ctx, claudeUsage)
       .then((report) => {
         lastReport = report
       })
@@ -45,12 +56,20 @@ export default function registerQuotas(pi: ExtensionAPI): void {
   })
 }
 
-async function publishQuotaReport(ctx: ExtensionContext): Promise<QuotaReport> {
-  const [openai, copilot] = await Promise.all([fetchOpenAiQuotas(ctx), fetchCopilotQuotas(ctx)])
+async function publishQuotaReport(
+  ctx: ExtensionContext,
+  claudeUsage: ClaudeUsageCache,
+): Promise<QuotaReport> {
+  const [claude, openai, copilot] = await Promise.all([
+    readClaudeQuotas(ctx, claudeUsage),
+    fetchOpenAiQuotas(ctx),
+    fetchCopilotQuotas(ctx),
+  ])
   const report: QuotaReport = {
     protocol: 'pi-livecraft.quotas',
-    version: 1,
+    version: 2,
     refreshedAt: Date.now(),
+    claude,
     openai,
     copilot,
   }
@@ -58,15 +77,51 @@ async function publishQuotaReport(ctx: ExtensionContext): Promise<QuotaReport> {
   return report
 }
 
+/** Reuses the last Claude reading until its own minimum interval has elapsed. */
+async function readClaudeQuotas(
+  ctx: ExtensionContext,
+  cache: ClaudeUsageCache,
+): Promise<QuotaProviderReport<RateWindow>> {
+  const now = Date.now()
+  if (!quotaProviderRefreshAllowed(cache.fetchedAt, claudeUsageIntervalMs, now))
+    return cache.report ?? failure('Claude usage has not been read yet.')
+  cache.fetchedAt = now
+  cache.report = await fetchClaudeQuotas(ctx)
+  return cache.report
+}
+
+/** Reads subscription windows through the undocumented Claude usage endpoint. */
+async function fetchClaudeQuotas(
+  ctx: ExtensionContext,
+): Promise<QuotaProviderReport<RateWindow>> {
+  try {
+    const auth = await ctx.modelRegistry.getProviderAuth('anthropic')
+    const credential = await oauthCredential(ctx, 'anthropic')
+    const token = auth?.auth.apiKey
+    if (!credential) return disconnected()
+    if (!token) return failure('The Anthropic subscription connection is unavailable in Pi.')
+    const data = await fetchJson('https://api.anthropic.com/api/oauth/usage', {
+      Authorization: `Bearer ${token}`,
+      'anthropic-beta': 'oauth-2025-04-20',
+      'User-Agent': 'claude-code/2.0.0',
+      Accept: 'application/json',
+    })
+    return { connected: true, ok: true, data: parseClaudeUsage(data) }
+  } catch (error) {
+    return failure(fetchError(error, 'Unable to fetch Claude quotas.'))
+  }
+}
+
 /** Resolves OAuth through Pi before calling the Codex usage endpoint. */
 async function fetchOpenAiQuotas(
   ctx: ExtensionContext,
-): Promise<QuotaProviderReport<OpenAiQuotaWindow>> {
+): Promise<QuotaProviderReport<RateWindow>> {
   try {
     const auth = await ctx.modelRegistry.getProviderAuth('openai-codex')
-    const credential = await readCredential(ctx, 'openai-codex')
+    const credential = await oauthCredential(ctx, 'openai-codex')
     const token = auth?.auth.apiKey
     const accountId = stringField(credential, 'accountId')
+    if (!credential) return disconnected()
     if (!token || !accountId) return failure('OpenAI Codex connection is unavailable in Pi.')
     const data = await fetchJson('https://chatgpt.com/backend-api/wham/usage', {
       Authorization: `Bearer ${token}`,
@@ -75,7 +130,7 @@ async function fetchOpenAiQuotas(
       Origin: 'https://chatgpt.com',
       Referer: 'https://chatgpt.com/',
     })
-    return { ok: true, data: parseOpenAiUsage(data) }
+    return { connected: true, ok: true, data: parseOpenAiUsage(data) }
   } catch (error) {
     return failure(fetchError(error, 'Unable to fetch OpenAI quotas.'))
   }
@@ -87,8 +142,9 @@ async function fetchCopilotQuotas(
 ): Promise<QuotaProviderReport<CopilotQuotaWindow>> {
   try {
     await ctx.modelRegistry.getProviderAuth('github-copilot')
-    const credential = await readCredential(ctx, 'github-copilot')
+    const credential = await oauthCredential(ctx, 'github-copilot')
     const token = stringField(credential, 'refresh')
+    if (!credential) return disconnected()
     if (!token) return failure('GitHub Copilot connection is unavailable in Pi.')
     const data = await fetchJson('https://api.github.com/copilot_internal/user', {
       Authorization: `Bearer ${token}`,
@@ -98,7 +154,7 @@ async function fetchCopilotQuotas(
       'Editor-Plugin-Version': 'copilot-chat/0.35.0',
       'Copilot-Integration-Id': 'vscode-chat',
     })
-    return { ok: true, data: parseCopilotUsage(data) }
+    return { connected: true, ok: true, data: parseCopilotUsage(data) }
   } catch (error) {
     return failure(fetchError(error, 'Unable to fetch Copilot quotas.'))
   }
@@ -119,6 +175,15 @@ async function readCredential(ctx: ExtensionContext, provider: string): Promise<
   return read ? read.call(registry.runtime?.credentials, provider) : undefined
 }
 
+/** Reads the subscription credential Pi holds, so API-key authentication stays out of quotas. */
+async function oauthCredential(
+  ctx: ExtensionContext,
+  provider: string,
+): Promise<Record<string, unknown> | undefined> {
+  const credential = object(await readCredential(ctx, provider))
+  return credential?.type === 'oauth' ? credential : undefined
+}
+
 function object(value: unknown): Record<string, unknown> | undefined {
   return isObject(value) ? value : undefined
 }
@@ -128,8 +193,13 @@ function stringField(value: unknown, key: string): string | undefined {
   return typeof field === 'string' && field ? field : undefined
 }
 
+/** A provider Pi holds no subscription credential for, which the interface hides. */
+function disconnected<T>(): QuotaProviderReport<T> {
+  return { connected: false }
+}
+
 function failure<T>(error: string): QuotaProviderReport<T> {
-  return { ok: false, error }
+  return { connected: true, ok: false, error }
 }
 
 function fetchError(error: unknown, fallback: string): string {
