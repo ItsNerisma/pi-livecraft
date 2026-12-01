@@ -494,8 +494,8 @@
   min-width: 0;
   margin-left: 14px;
   border-left: 2px solid
-    color-mix(in srgb, var(--accent) 50%, var(--line-strong));
-  padding-left: 9px;
+    color-mix(in srgb, var(--accent) 35%, var(--line-strong));
+  padding-left: 6px;
 }
 .session-tree-children[hidden] {
   display: none;
