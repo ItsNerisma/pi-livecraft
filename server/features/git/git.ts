@@ -14,19 +14,18 @@ interface GitCommandResult {
   stdout: string
 }
 
-/** Aggregates Git state, file statistics, and the number of commits waiting to be pushed. */
+/** Aggregates Git state, file statistics, and the commits no remote reference contains. */
 export async function getGitSnapshot(cwd: string): Promise<GitSnapshot> {
   const repository = await runGit(cwd, ['rev-parse', '--is-inside-work-tree'], [0, 128])
   if (repository.exitCode !== 0 || repository.stdout.trim() !== 'true')
     return { repository: false, root: null, branch: null, files: [], ahead: 0, commits: [] }
 
-  const [root, status, unstaged, staged, branch, upstream] = await Promise.all([
+  const [root, status, unstaged, staged, branch] = await Promise.all([
     runGit(cwd, ['rev-parse', '--show-toplevel']),
     runGit(cwd, ['status', '--porcelain=v1', '-z', '--untracked-files=all']),
     runGit(cwd, ['diff', '--numstat', '-z']),
     runGit(cwd, ['diff', '--cached', '--numstat', '-z']),
     runGit(cwd, ['branch', '--show-current']),
-    runGit(cwd, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}'], [0, 128]),
   ])
 
   const changes = parseGitStatus(status.stdout)
@@ -53,7 +52,7 @@ export async function getGitSnapshot(cwd: string): Promise<GitSnapshot> {
     ),
   )
 
-  const commits = upstream.exitCode === 0 ? await unpushedCommits(cwd) : []
+  const commits = await unpushedCommits(cwd)
 
   return {
     repository: true,
@@ -105,9 +104,18 @@ export async function getGitFileDiff(
   return { path, diff: untrackedDiff.stdout }
 }
 
-/** Lists commits after the tracked branch and each commit's files. */
+/**
+ * Lists commits reachable from HEAD but from no remote reference, with each commit's files.
+ * Comparing against every remote reference instead of the tracked branch also covers a branch
+ * that was never pushed: with no remote reference, every commit is local.
+ */
 async function unpushedCommits(cwd: string): Promise<GitCommit[]> {
-  const result = await runGit(cwd, ['log', '--format=%H%x00%s%x00', '@{upstream}..HEAD'])
+  // 128 means HEAD does not exist yet on an unborn branch, which has no commits to list.
+  const result = await runGit(cwd, ['log', '--format=%H%x00%s%x00', 'HEAD', '--not', '--remotes'], [
+    0,
+    128,
+  ])
+  if (result.exitCode !== 0) return []
   const fields = result.stdout.split('\0')
   const commits: GitCommit[] = []
 
@@ -187,12 +195,13 @@ export async function commitChanges(cwd: string, message: string): Promise<void>
   await runGit(cwd, ['commit', '-m', message.trim()])
 }
 
-/** Pushes commits ahead of the tracked branch. */
+/** Pushes the commits no remote reference contains. */
 export async function pushCommits(cwd: string): Promise<{ pushed: boolean; pushError?: string }> {
   const snapshot = await getGitSnapshot(cwd)
   if (!snapshot.repository) throw new Error('The current directory is not a Git repository.')
   if (snapshot.ahead === 0) throw new Error('There are no commits to push.')
-  const push = await runGit(cwd, ['push'], [0, 1])
+  // 128 covers Git refusing to push for a missing destination or upstream branch.
+  const push = await runGit(cwd, ['push'], [0, 1, 128])
   return push.exitCode === 0
     ? { pushed: true }
     : { pushed: false, pushError: gitError(push) }

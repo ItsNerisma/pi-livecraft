@@ -61,6 +61,34 @@ test('reports untracked files and their line additions from a worktree', async (
   }
 })
 
+test('lists local commits when the branch has no remote', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'pi-livecraft-git-'))
+  try {
+    await execFile('git', ['init', '--quiet'], { cwd: directory })
+    await execFile('git', ['config', 'user.email', 'test@example.com'], { cwd: directory })
+    await execFile('git', ['config', 'user.name', 'Test User'], { cwd: directory })
+    await writeFile(join(directory, 'first.ts'), 'first\n')
+    await execFile('git', ['add', 'first.ts'], { cwd: directory })
+    await execFile('git', ['commit', '--quiet', '-m', 'First commit'], { cwd: directory })
+    await writeFile(join(directory, 'second.ts'), 'second\n')
+    await execFile('git', ['add', 'second.ts'], { cwd: directory })
+    await execFile('git', ['commit', '--quiet', '-m', 'Second commit'], { cwd: directory })
+
+    const snapshot = await getGitSnapshot(directory)
+
+    assert.equal(snapshot.ahead, 2)
+    assert.deepEqual(snapshot.commits.map(({ subject }) => subject), [
+      'Second commit',
+      'First commit',
+    ])
+    assert.deepEqual(snapshot.commits[0]?.files, [
+      { path: 'second.ts', status: 'added', additions: 1, deletions: 0 },
+    ])
+  } finally {
+    await rm(directory, { force: true, recursive: true })
+  }
+})
+
 test('returns diffs for modified and untracked files', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'pi-livecraft-git-'))
   try {
@@ -262,6 +290,29 @@ test('rejects commit without changes or message', async () => {
 
 test('rejects push without ahead commits', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'pi-livecraft-git-'))
+  const remote = await mkdtemp(join(tmpdir(), 'pi-livecraft-git-remote-'))
+  try {
+    await execFile('git', ['init', '--bare', '--quiet'], { cwd: remote })
+    await execFile('git', ['init', '--quiet'], { cwd: directory })
+    await execFile('git', ['config', 'user.email', 'test@example.com'], { cwd: directory })
+    await execFile('git', ['config', 'user.name', 'Test User'], { cwd: directory })
+    await writeFile(join(directory, 'file.ts'), 'content\n')
+    await execFile('git', ['add', 'file.ts'], { cwd: directory })
+    await execFile('git', ['commit', '--quiet', '-m', 'Initial'], { cwd: directory })
+    await execFile('git', ['branch', '-M', 'main'], { cwd: directory })
+    await execFile('git', ['remote', 'add', 'origin', remote], { cwd: directory })
+    await execFile('git', ['push', '--quiet', '--set-upstream', 'origin', 'main'], {
+      cwd: directory,
+    })
+    await assert.rejects(pushCommits(directory), /no commits to push/)
+  } finally {
+    await rm(directory, { force: true, recursive: true })
+    await rm(remote, { force: true, recursive: true })
+  }
+})
+
+test('reports a failed push when the branch has no destination', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'pi-livecraft-git-'))
   try {
     await execFile('git', ['init', '--quiet'], { cwd: directory })
     await execFile('git', ['config', 'user.email', 'test@example.com'], { cwd: directory })
@@ -269,7 +320,11 @@ test('rejects push without ahead commits', async () => {
     await writeFile(join(directory, 'file.ts'), 'content\n')
     await execFile('git', ['add', 'file.ts'], { cwd: directory })
     await execFile('git', ['commit', '--quiet', '-m', 'Initial'], { cwd: directory })
-    await assert.rejects(pushCommits(directory), /no commits to push/)
+
+    const result = await pushCommits(directory)
+
+    assert.equal(result.pushed, false)
+    assert.notEqual(result.pushError?.trim(), '')
   } finally {
     await rm(directory, { force: true, recursive: true })
   }

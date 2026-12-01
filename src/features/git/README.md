@@ -7,7 +7,7 @@ The Git widget keeps the state of the current repository beside the conversation
 - the current branch and whether the working tree is clean;
 - added, modified, deleted, and renamed files, with line counts when Git provides them;
 - line-numbered, syntax-colored textual diffs for added and modified working-tree and unpushed-commit files, expandable inline beneath each file row, with collapsed counts for unchanged lines between hunks and word-level highlights on one-line replacements;
-- commits ahead of the tracked remote branch, including their subject and changed files;
+- commits no remote reference contains, including their subject and changed files, so a branch that was never pushed still lists its own commits;
 - action errors without closing the panel or losing the current selection.
 
 Deleted and renamed files remain visible but are not selectable because the widget does not request a textual diff for them.
@@ -16,7 +16,7 @@ Deleted and renamed files remain visible but are not selectable because the widg
 
 - refresh repository state manually;
 - commit all current changes with a message;
-- push every commit ahead of the tracked branch;
+- push every commit no remote reference contains;
 - discard one file or all uncommitted changes;
 - reset the latest unpushed commit while keeping its changes in the working tree;
 - revert any listed unpushed commit by creating an inverse commit.
