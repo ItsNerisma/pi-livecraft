@@ -292,7 +292,10 @@ export function WorkspaceSidebar({
     }
   }
 
-  function renderSessionRow(recentSession: WorkspaceSessionNode) {
+  function renderSessionRow(
+    recentSession: WorkspaceSessionNode,
+    isSubSession = false,
+  ) {
     const activeSession = sessions.find((session) =>
       session.sessionPath === recentSession.sessionPath && session.status !== 'exited'
     )
@@ -326,9 +329,9 @@ export function WorkspaceSidebar({
           >
             <button
               aria-haspopup='menu'
-              className={`session-item${activeSession?.id === selectedId ? ' selected' : ''}${
-                indicator ? ` ${indicator}` : ''
-              }`}
+              className={`session-item${isSubSession ? ' sub-session' : ''}${
+                activeSession?.id === selectedId ? ' selected' : ''
+              }${indicator ? ` ${indicator}` : ''}`}
               disabled={openingSessionPath === recentSession.sessionPath}
               onContextMenu={(event) => openContextMenu(actionTarget, event)}
               onKeyDown={(event) => openContextMenuFromKeyboard(actionTarget, event)}
@@ -368,7 +371,7 @@ export function WorkspaceSidebar({
             id={childrenId}
             role='group'
           >
-            {recentSession.children.map(renderSessionRow)}
+            {recentSession.children.map((child) => renderSessionRow(child, true))}
           </div>
         )}
       </div>
@@ -513,7 +516,7 @@ export function WorkspaceSidebar({
               </div>
               {!groupCollapsed && (
                 <div className='session-list' id={listId}>
-                  {visibleSessions.map(renderSessionRow)}
+                  {visibleSessions.map((session) => renderSessionRow(session))}
                   {hiddenSessionCount > 0 && (
                     <button
                       aria-controls={listId}
