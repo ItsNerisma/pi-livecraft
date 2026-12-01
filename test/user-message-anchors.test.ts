@@ -41,6 +41,7 @@ test('targets live prompts by key and labels attachment-only messages', () => {
       key: 'b6d1f0c4-0000-4000-8000-000000000000',
       message: { role: 'user', content: [{ type: 'image', data: 'AA==', mimeType: 'image/png' }] },
       source: 'live',
+      streaming: false,
     },
   ]
 

@@ -1,4 +1,4 @@
-export const liveMessageFlushIntervalMs = 100
+export const liveMessageFlushIntervalMs = 16
 
 export interface LiveFlushTimer {
   setTimeout(callback: () => void, delayMs: number): number

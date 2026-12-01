@@ -107,11 +107,61 @@ export const Markdown = memo(function Markdown(
     copyablePre = false,
     onError,
     renderFrontmatter = false,
+    streaming = false,
   }: {
     children: string
     copyablePre?: boolean
     onError?: (cause: unknown) => void
     renderFrontmatter?: boolean
+    streaming?: boolean
+  },
+) {
+  const [throttledChildren, setThrottledChildren] = useState(children)
+  const latestChildren = useRef(children)
+  const pendingTimer = useRef<number | undefined>(undefined)
+
+  useEffect(() => {
+    latestChildren.current = children
+    if (!streaming) {
+      if (pendingTimer.current !== undefined) window.clearTimeout(pendingTimer.current)
+      pendingTimer.current = undefined
+      setThrottledChildren(children)
+      return
+    }
+    if (pendingTimer.current === undefined) {
+      pendingTimer.current = window.setTimeout(() => {
+        pendingTimer.current = undefined
+        setThrottledChildren(latestChildren.current)
+      }, 100)
+    }
+  }, [children, streaming])
+
+  useEffect(() => () => {
+    if (pendingTimer.current !== undefined) window.clearTimeout(pendingTimer.current)
+  }, [])
+
+  return (
+    <MarkdownBody
+      copyablePre={copyablePre}
+      onError={onError}
+      renderFrontmatter={renderFrontmatter}
+    >
+      {streaming ? throttledChildren : children}
+    </MarkdownBody>
+  )
+})
+
+const MarkdownBody = memo(function MarkdownBody(
+  {
+    children,
+    copyablePre,
+    onError,
+    renderFrontmatter,
+  }: {
+    children: string
+    copyablePre: boolean
+    onError?: (cause: unknown) => void
+    renderFrontmatter: boolean
   },
 ) {
   const frontmatter = renderFrontmatter ? parseMarkdownFrontmatter(children) : null

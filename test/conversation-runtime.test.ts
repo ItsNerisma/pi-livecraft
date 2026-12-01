@@ -14,6 +14,7 @@ test('accepts live events once while leaving unsequenced events untouched', () =
 })
 
 test('coalesces streamed flushes into one trailing timer per interval', () => {
+  assert.equal(liveMessageFlushIntervalMs, 16)
   const { timer, delays, runAll } = fakeTimers()
   const scheduler = createLiveFlushScheduler(timer)
   let flushes = 0
@@ -32,6 +33,18 @@ test('coalesces streamed flushes into one trailing timer per interval', () => {
   assert.deepEqual(delays(), [liveMessageFlushIntervalMs])
   runAll()
   assert.equal(flushes, 2)
+})
+
+test('supports the 100 ms Markdown cadence independently of the 16 ms live updates', () => {
+  const { timer, delays, runAll } = fakeTimers()
+  const scheduler = createLiveFlushScheduler(timer, 100)
+  let flushes = 0
+
+  scheduler.schedule(() => flushes += 1)
+  scheduler.schedule(() => flushes += 1)
+  assert.deepEqual(delays(), [100])
+  runAll()
+  assert.equal(flushes, 1)
 })
 
 test('cancels a pending streamed flush and allows a later one', () => {

@@ -535,6 +535,7 @@ export function Conversation(
                         <MessageCard
                           key='message'
                           message={part.message}
+                          streaming={entry.streaming}
                           onError={onError}
                           onFork={onFork}
                         />

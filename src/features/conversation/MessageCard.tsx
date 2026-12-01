@@ -10,24 +10,33 @@ import { formatTokens, formatTurnCost, type MessageUsage } from './message-usage
 /** Renders a visible protocol message with the default or custom presentation. */
 export const MessageCard = memo(
   function MessageCard(
-    { message, onError, onFork }: {
+    { message, onError, onFork, streaming = false }: {
       message: JsonObject
       onError: (cause: unknown) => void
       onFork: (entryId: string) => Promise<boolean>
+      streaming?: boolean
     },
   ) {
     if (message.role === 'custom' && typeof message.customType === 'string')
       return <DefaultCustomMessage message={message} />
-    return <DefaultMessageCard message={message} onError={onError} onFork={onFork} />
+    return (
+      <DefaultMessageCard
+        message={message}
+        onError={onError}
+        onFork={onFork}
+        streaming={streaming}
+      />
+    )
   },
 )
 
 const DefaultMessageCard = memo(
   function DefaultMessageCard(
-    { message, onError, onFork }: {
+    { message, onError, onFork, streaming }: {
       message: JsonObject
       onError: (cause: unknown) => void
       onFork: (entryId: string) => Promise<boolean>
+      streaming: boolean
     },
   ) {
     const role = String(message.role)
@@ -46,7 +55,7 @@ const DefaultMessageCard = memo(
           </div>
         )}
         <div className='content'>
-          {renderContent(message.content ?? message.output, message.role, onError)}
+          {renderContent(message.content ?? message.output, message.role, onError, streaming)}
         </div>
         {role === 'user' && time && (
           <time
@@ -109,9 +118,14 @@ function renderContent(
   content: unknown,
   role: unknown,
   onError?: (cause: unknown) => void,
+  streaming = false,
 ): ReactNode {
   if (typeof content === 'string')
-    return <Markdown copyablePre={role === 'assistant'} onError={onError}>{content}</Markdown>
+    return (
+      <Markdown copyablePre={role === 'assistant'} onError={onError} streaming={streaming}>
+        {content}
+      </Markdown>
+    )
   if (!Array.isArray(content)) return null
   return (
     <>
@@ -132,6 +146,7 @@ function renderContent(
               copyablePre={role === 'assistant'}
               key={`reasoning-${contentIndex}`}
               onError={onError}
+              streaming={streaming}
             >
               {reasoningTextForDisplay(role, part.thinking)}
             </ReasoningBlock>
@@ -142,6 +157,7 @@ function renderContent(
               copyablePre={role === 'assistant'}
               key={`text-${contentIndex}`}
               onError={onError}
+              streaming={streaming}
             >
               {part.text}
             </Markdown>
@@ -154,16 +170,19 @@ function renderContent(
 
 /** Presents thinking directly in the thread with a subtle hierarchy. */
 function ReasoningBlock(
-  { children, copyablePre, live = false, onError }: {
+  { children, copyablePre, live = false, onError, streaming = false }: {
     children: string
     copyablePre: boolean
     live?: boolean
     onError?: (cause: unknown) => void
+    streaming?: boolean
   },
 ) {
   return (
     <div className={`reasoning${live ? ' conversation-entry' : ''}`}>
-      <Markdown copyablePre={copyablePre} onError={onError}>{children}</Markdown>
+      <Markdown copyablePre={copyablePre} onError={onError} streaming={streaming}>
+        {children}
+      </Markdown>
     </div>
   )
 }

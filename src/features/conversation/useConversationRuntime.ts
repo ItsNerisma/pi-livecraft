@@ -9,7 +9,12 @@ import type { JsonObject, SessionSnapshot } from '../../../shared/types.ts'
 import { agentTurnFromSnapshot, piSessionBusy } from './agent-turn.ts'
 import { activityForPiEvent, type Activity } from './activity.ts'
 import { advanceEventSequence } from './event-sequence.ts'
-import { conversationMessageEntries, type LiveMessage } from './message-reconciliation.ts'
+import {
+  conversationMessageEntries,
+  settleLiveMessage,
+  startLiveAssistantMessage,
+  type LiveMessage,
+} from './message-reconciliation.ts'
 import {
   keepAdvancedPlan,
   planFromMessages,
@@ -100,7 +105,7 @@ export function useConversationRuntime(
     }
   }, [liveFlushScheduler])
 
-  /** Queues assistant message updates and renders the latest at most every 100 ms. */
+  /** Queues assistant message updates and renders the latest at most every 16 ms. */
   const queueLiveMessage = useCallback((message: JsonObject) => {
     const index = liveMessageIndexRef.current
     if (index < 0) return
@@ -291,7 +296,11 @@ export function useConversationRuntime(
         setToolExecutions(interruptToolCallGeneration)
         const message = assistantMessageInEvent(event)
         if (message) {
-          const next = [...liveMessagesRef.current, { id: crypto.randomUUID(), message }]
+          const next = startLiveAssistantMessage(
+            liveMessagesRef.current,
+            crypto.randomUUID(),
+            message,
+          )
           liveMessagesRef.current = next
           liveMessageIndexRef.current = next.length - 1
           setLiveMessages(next)
@@ -323,6 +332,14 @@ export function useConversationRuntime(
         requestStartedAtRef.current = undefined
       }
       if (event.type === 'message_end' || event.type === 'agent_settled') {
+        const liveMessages = pendingLiveMessagesRef.current ?? liveMessagesRef.current
+        const current = liveMessages[liveMessageIndexRef.current]
+        if (current?.streaming) {
+          pendingLiveMessagesRef.current = settleLiveMessage(
+            liveMessages,
+            liveMessageIndexRef.current,
+          )
+        }
         flushLiveUpdates()
         setToolExecutions(interruptToolCallGeneration)
         void refreshSnapshot(sessionId).then((nextSnapshot) => {
@@ -379,6 +396,7 @@ export function useConversationRuntime(
     const next = [...liveMessagesRef.current, {
       id,
       message: { role: 'user', content: message, timestamp: Date.now() },
+      streaming: false,
     }]
     liveMessagesRef.current = next
     setLiveMessages(next)

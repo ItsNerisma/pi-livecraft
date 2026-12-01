@@ -1,6 +1,6 @@
 # Conversation
 
-`useConversationRuntime` owns state for the selected Pi conversation: snapshots, streamed messages, steering queue reconciliation, activity, tool execution updates, observed durations, event sequences, replay of snapshot `liveEvents`, and the committed plan read from `update_plan` results (see [plan](/src/features/plan/README.md)). It rejects stale snapshot responses and caps streamed assistant-message renders at one every 100 ms through `live-flush-scheduler.ts`; message and turn boundaries still flush immediately. A missed `agent_settled` (backend or manager down for a moment) would otherwise keep the turn stuck as running, so snapshots fetched after the newest applied agent event also reconcile that turn from Pi's state; `agent-turn.ts` reads and gates that adoption.
+`useConversationRuntime` owns state for the selected Pi conversation: snapshots, streamed messages, steering queue reconciliation, activity, tool execution updates, observed durations, event sequences, replay of snapshot `liveEvents`, and the committed plan read from `update_plan` results (see [plan](/src/features/plan/README.md)). It rejects stale snapshot responses and updates streamed assistant state every 16 ms through `live-flush-scheduler.ts`; live assistant Markdown parsing is throttled to about 100 ms, while message and turn boundaries render their final content immediately. History Markdown remains eagerly parsed for mounted batches. A missed `agent_settled` (backend or manager down for a moment) would otherwise keep the turn stuck as running, so snapshots fetched after the newest applied agent event also reconcile that turn from Pi's state; `agent-turn.ts` reads and gates that adoption.
 
 `App.tsx` keeps only cross-feature Pi effects such as session status, dialogs, Git refreshes, quotas, and notifications. Live and replayed events pass through that orchestration before reaching the runtime so their ordering and sequence deduplication remain consistent.
 
@@ -11,7 +11,7 @@ Pure protocol, reconciliation, and display rules stay separate:
 - `message-display.ts` identifies protocol content visible in the thread and extracts its text;
 - `tool-presentation.ts` and `tool-call-presentations/` describe tool-specific display;
 - `event-sequence.ts` accepts new sequence numbers and rejects duplicates;
-- `live-flush-scheduler.ts` coalesces streamed assistant-message renders;
+- `live-flush-scheduler.ts` coalesces streamed assistant-state updates every 16 ms;
 - `agent-turn.ts` reads Pi's reported session activity and gates adopting it from a snapshot.
 
 Presentation follows the same ownership boundaries:

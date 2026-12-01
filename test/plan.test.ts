@@ -328,7 +328,11 @@ test('retains known historical plans when a refresh omits their payload', () => 
 test('a snapshot that lags a sent message cannot resurrect the plan it ended', () => {
   const details = { ...planOf(...stepList('completed', 'completed')), activeMs: 0, recordedAt: 0 }
   const history = [{ role: 'user', content: 'Go' }, planResult(details)]
-  const sentTurn = { id: 'live_1', message: { role: 'user', content: 'One more thing' } }
+  const sentTurn = {
+    id: 'live_1',
+    message: { role: 'user', content: 'One more thing' },
+    streaming: false,
+  }
 
   // The refresh races the server recording the sent message, so the finished plan stays ended.
   assert.equal(planFromDisplayedConversation(history, [sentTurn]), undefined)

@@ -5,6 +5,8 @@ import {
   conversationMessageEntries,
   sameAssistantMessage,
   sameMessage,
+  settleLiveMessage,
+  startLiveAssistantMessage,
 } from '../src/features/conversation/message-reconciliation.ts'
 
 test('keeps each streamed assistant message before its tool calls', () => {
@@ -43,9 +45,9 @@ test('reconciles completed messages without collapsing distinct live turns', () 
     content: [{ type: 'text', text: 'still working' }],
   }
   const live = [
-    { id: 'completed-1', message: completed },
-    { id: 'different', message: different },
-    { id: 'completed-2', message: completed },
+    { id: 'completed-1', message: completed, streaming: false },
+    { id: 'different', message: different, streaming: true },
+    { id: 'completed-2', message: completed, streaming: false },
   ]
 
   assert.equal(sameAssistantMessage(completed, different), false)
@@ -61,7 +63,10 @@ test('reconciles completed messages without collapsing distinct live turns', () 
 
 test('indexes repeated message content without reusing a streamed identity', () => {
   const message = { role: 'assistant', timestamp: 10, content: [{ type: 'text', text: 'same' }] }
-  const live = [{ id: 'live-1', message }, { id: 'live-2', message }]
+  const live = [
+    { id: 'live-1', message, streaming: false },
+    { id: 'live-2', message, streaming: false },
+  ]
 
   assert.deepEqual(
     conversationMessageEntries([message, message], live).map(({ key, source }) => ({
@@ -78,7 +83,10 @@ test('indexes repeated message content without reusing a streamed identity', () 
 test('preserves streamed identities when messages move into history', () => {
   const first = { role: 'assistant', timestamp: 10, content: [{ type: 'text', text: 'first' }] }
   const second = { role: 'assistant', timestamp: 11, content: [{ type: 'text', text: 'second' }] }
-  const live = [{ id: 'live-1', message: first }, { id: 'live-2', message: second }]
+  const live = [
+    { id: 'live-1', message: first, streaming: false },
+    { id: 'live-2', message: second, streaming: false },
+  ]
 
   assert.deepEqual(
     conversationMessageEntries([first], live).map(({ key, source }) => ({ key, source })),
@@ -92,6 +100,37 @@ test('preserves streamed identities when messages move into history', () => {
     [
       { key: 'live-1', source: 'history' },
       { key: 'live-2', source: 'history' },
+    ],
+  )
+})
+
+test('settles the previous live assistant at a new message boundary and at completion', () => {
+  const firstMessage = { role: 'assistant', content: 'first' }
+  const secondMessage = { role: 'assistant', content: 'second' }
+  const first = startLiveAssistantMessage([], 'live-1', firstMessage)
+  assert.deepEqual(first, [{ id: 'live-1', message: firstMessage, streaming: true }])
+
+  const second = startLiveAssistantMessage(first, 'live-2', secondMessage)
+  assert.deepEqual(second.map(({ id, streaming }) => ({ id, streaming })), [
+    { id: 'live-1', streaming: false },
+    { id: 'live-2', streaming: true },
+  ])
+  assert.deepEqual(
+    conversationMessageEntries([], second).map((entry) => ({
+      key: entry.key,
+      source: entry.source,
+      streaming: entry.source === 'live' ? entry.streaming : undefined,
+    })),
+    [
+      { key: 'live-1', source: 'live', streaming: false },
+      { key: 'live-2', source: 'live', streaming: true },
+    ],
+  )
+  assert.deepEqual(
+    settleLiveMessage(second, 1).map(({ id, streaming }) => ({ id, streaming })),
+    [
+      { id: 'live-1', streaming: false },
+      { id: 'live-2', streaming: false },
     ],
   )
 })
@@ -134,7 +173,11 @@ test('reconciles an optimistic user message with its history counterpart', () =>
     { role: 'user', timestamp: 100, content: 'Bonjour' },
     { role: 'assistant', timestamp: 101, content: 'Réponse' },
   ]
-  const live = [{ id: 'opt-1', message: { role: 'user', content: 'Bonjour' } }]
+  const live = [{
+    id: 'opt-1',
+    message: { role: 'user', content: 'Bonjour' },
+    streaming: false,
+  }]
   const entries = conversationMessageEntries(history, live)
   assert.deepEqual(entries.map(({ key, source }) => ({ key, source })), [
     { key: 'opt-1', source: 'history' },
@@ -144,7 +187,11 @@ test('reconciles an optimistic user message with its history counterpart', () =>
 
 test('keeps an unmatched optimistic user message as a live entry', () => {
   const history = [{ role: 'assistant', content: 'Précédent' }]
-  const live = [{ id: 'opt-1', message: { role: 'user', content: 'En attente' } }]
+  const live = [{
+    id: 'opt-1',
+    message: { role: 'user', content: 'En attente' },
+    streaming: false,
+  }]
   const entries = conversationMessageEntries(history, live)
   assert.deepEqual(entries.map(({ key, source }) => ({ key, source })), [
     { key: 'history--0', source: 'history' },

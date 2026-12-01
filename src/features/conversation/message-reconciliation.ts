@@ -10,11 +10,31 @@ export type AssistantTurnPart = { kind: 'message'; message: JsonObject } | {
 export interface LiveMessage {
   id: string
   message: JsonObject
+  streaming: boolean
 }
 
 export type ConversationMessageEntry =
   | { key: string; message: JsonObject; source: 'history'; historyIndex: number }
-  | { key: string; message: JsonObject; source: 'live' }
+  | { key: string; message: JsonObject; source: 'live'; streaming: boolean }
+
+/** Starts a streamed assistant message after settling the previous live message. */
+export function startLiveAssistantMessage(
+  liveMessages: LiveMessage[],
+  id: string,
+  message: JsonObject,
+): LiveMessage[] {
+  const settled = liveMessages.map((live) => live.streaming ? { ...live, streaming: false } : live)
+  return [...settled, { id, message, streaming: true }]
+}
+
+/** Settles one live message without changing its identity or content. */
+export function settleLiveMessage(liveMessages: LiveMessage[], index: number): LiveMessage[] {
+  const live = liveMessages[index]
+  if (!live?.streaming) return liveMessages
+  const settled = [...liveMessages]
+  settled[index] = { ...live, streaming: false }
+  return settled
+}
 
 /** Matches assistant messages by role, timestamp when available, and serialized content. */
 export function sameAssistantMessage(left: JsonObject, right: JsonObject): boolean {
@@ -101,7 +121,12 @@ export function conversationMessageEntries(
     ...historyEntries,
     ...liveMessages
       .filter(({ id }) => !matchedLiveIds.has(id))
-      .map(({ id, message }) => ({ key: id, message, source: 'live' as const })),
+      .map(({ id, message, streaming }) => ({
+        key: id,
+        message,
+        source: 'live' as const,
+        streaming,
+      })),
   ]
 }
 
