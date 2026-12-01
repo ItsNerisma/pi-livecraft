@@ -82,6 +82,9 @@ export function WorkspaceSidebar({
   const [expandedWorkspacePaths, setExpandedWorkspacePaths] = useState<ReadonlySet<string>>(
     () => new Set(),
   )
+  const [collapsedSessionPaths, setCollapsedSessionPaths] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  )
   const revealedSelectionIdRef = useRef('')
   const selectedSessionRef = useRef<HTMLButtonElement>(null)
   const contextMenuRef = useRef<HTMLDivElement>(null)
@@ -244,6 +247,14 @@ export function WorkspaceSidebar({
     })
   }
 
+  function toggleSessionChildren(path: string): void {
+    setCollapsedSessionPaths((current) => {
+      const next = new Set(current)
+      if (!next.delete(path)) next.add(path)
+      return next
+    })
+  }
+
   function startResize(event: ReactPointerEvent<HTMLDivElement>): void {
     const handle = event.currentTarget
     const initialX = event.clientX
@@ -301,36 +312,60 @@ export function WorkspaceSidebar({
       sessionPath: recentSession.sessionPath,
     }
 
+    const childrenCollapsed = collapsedSessionPaths.has(recentSession.sessionPath)
+    const childrenId = `sub-sessions-${recentSession.id}`
+
     return (
       <div className='session-tree-node' key={recentSession.sessionPath}>
-        <Tooltip
-          hint='Right-click to rename, reload, or close the session'
-          label={`${recentSession.name}\n${
-            new Date(recentSession.updatedAt).toLocaleString('en-US')
-          }`}
-        >
-          <button
-            aria-haspopup='menu'
-            className={`session-item${activeSession?.id === selectedId ? ' selected' : ''}${
-              indicator ? ` ${indicator}` : ''
+        <div className='session-tree-row'>
+          <Tooltip
+            hint='Right-click to rename, reload, or close the session'
+            label={`${recentSession.name}\n${
+              new Date(recentSession.updatedAt).toLocaleString('en-US')
             }`}
-            disabled={openingSessionPath === recentSession.sessionPath}
-            onContextMenu={(event) => openContextMenu(actionTarget, event)}
-            onKeyDown={(event) => openContextMenuFromKeyboard(actionTarget, event)}
-            onClick={() => openRow(recentSession)}
-            ref={activeSession?.id === selectedId ? selectedSessionRef : undefined}
-            type='button'
           >
-            {indicator && <SessionStatusIndicator status={indicator} />}
-            <span>
-              <strong>{sessionLabel}</strong>
-            </span>
-          </button>
-        </Tooltip>
+            <button
+              aria-haspopup='menu'
+              className={`session-item${activeSession?.id === selectedId ? ' selected' : ''}${
+                indicator ? ` ${indicator}` : ''
+              }`}
+              disabled={openingSessionPath === recentSession.sessionPath}
+              onContextMenu={(event) => openContextMenu(actionTarget, event)}
+              onKeyDown={(event) => openContextMenuFromKeyboard(actionTarget, event)}
+              onClick={() => openRow(recentSession)}
+              ref={activeSession?.id === selectedId ? selectedSessionRef : undefined}
+              type='button'
+            >
+              {indicator && <SessionStatusIndicator status={indicator} />}
+              <span>
+                <strong>{sessionLabel}</strong>
+              </span>
+            </button>
+          </Tooltip>
+          {recentSession.children.length > 0 && (
+            <Tooltip label={`${childrenCollapsed ? 'Expand' : 'Collapse'} sub-sessions`}>
+              <button
+                aria-controls={childrenId}
+                aria-expanded={!childrenCollapsed}
+                aria-label={`${
+                  childrenCollapsed ? 'Expand' : 'Collapse'
+                } sub-sessions of ${recentSession.name}`}
+                className='session-tree-toggle'
+                onClick={() =>
+                  toggleSessionChildren(recentSession.sessionPath)}
+                type='button'
+              >
+                <ChevronIcon collapsed={childrenCollapsed} />
+              </button>
+            </Tooltip>
+          )}
+        </div>
         {recentSession.children.length > 0 && (
           <div
             aria-label={`Sub-sessions of ${recentSession.name}`}
             className='session-tree-children'
+            hidden={childrenCollapsed}
+            id={childrenId}
             role='group'
           >
             {recentSession.children.map(renderSessionRow)}

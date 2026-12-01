@@ -445,14 +445,59 @@
   gap: 1px;
   min-width: 0;
 }
+.session-tree-row {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  min-width: 0;
+}
+.session-tree-row .session-item {
+  flex: 1;
+  width: auto;
+}
+.session-tree-toggle {
+  display: grid;
+  flex: 0 0 24px;
+  place-items: center;
+  width: 24px;
+  min-height: 28px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  transition: background 180ms ease, color 180ms ease, transform 180ms ease;
+}
+.session-tree-toggle:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--accent-hover);
+}
+.session-tree-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.session-tree-toggle:active:not(:disabled) {
+  transform: scale(0.94);
+}
+.session-tree-toggle > svg {
+  width: 14px;
+  height: 14px;
+  transition: transform 180ms ease;
+}
+.session-tree-toggle > svg[data-collapsed="true"] {
+  transform: rotate(-90deg);
+}
 .session-tree-children {
   display: flex;
   flex-direction: column;
   gap: 1px;
   min-width: 0;
   margin-left: 12px;
-  border-left: 1px solid var(--line);
+  border-left: 2px solid
+    color-mix(in srgb, var(--accent) 50%, var(--line-strong));
   padding-left: 7px;
+}
+.session-tree-children[hidden] {
+  display: none;
 }
 .session-list-more {
   min-height: 22px;
