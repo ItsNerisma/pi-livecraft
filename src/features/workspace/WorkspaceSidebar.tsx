@@ -82,9 +82,9 @@ export function WorkspaceSidebar({
   const [expandedWorkspacePaths, setExpandedWorkspacePaths] = useState<ReadonlySet<string>>(
     () => new Set(),
   )
-  const [collapsedSessionPaths, setCollapsedSessionPaths] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  )
+  const [sessionExpansionOverrides, setSessionExpansionOverrides] = useState<
+    ReadonlyMap<string, boolean>
+  >(() => new Map())
   const revealedSelectionIdRef = useRef('')
   const selectedSessionRef = useRef<HTMLButtonElement>(null)
   const contextMenuRef = useRef<HTMLDivElement>(null)
@@ -247,10 +247,10 @@ export function WorkspaceSidebar({
     })
   }
 
-  function toggleSessionChildren(path: string): void {
-    setCollapsedSessionPaths((current) => {
-      const next = new Set(current)
-      if (!next.delete(path)) next.add(path)
+  function toggleSessionChildren(path: string, currentlyExpanded: boolean): void {
+    setSessionExpansionOverrides((current) => {
+      const next = new Map(current)
+      next.set(path, !currentlyExpanded)
       return next
     })
   }
@@ -315,7 +315,9 @@ export function WorkspaceSidebar({
       sessionPath: recentSession.sessionPath,
     }
 
-    const childrenCollapsed = collapsedSessionPaths.has(recentSession.sessionPath)
+    const childrenExpanded = sessionExpansionOverrides.get(recentSession.sessionPath)
+      ?? (activeSession?.id === selectedId)
+    const childrenCollapsed = !childrenExpanded
     const childrenId = `sub-sessions-${recentSession.id}`
 
     return (
@@ -355,7 +357,7 @@ export function WorkspaceSidebar({
                 } sub-sessions of ${recentSession.name}`}
                 className='session-tree-toggle'
                 onClick={() =>
-                  toggleSessionChildren(recentSession.sessionPath)}
+                  toggleSessionChildren(recentSession.sessionPath, childrenExpanded)}
                 type='button'
               >
                 <ChevronIcon collapsed={childrenCollapsed} />
