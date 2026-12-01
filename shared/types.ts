@@ -15,6 +15,7 @@ export interface RecentSession {
   cwd: string
   name: string
   sessionPath: string
+  parentSessionPath?: string
   updatedAt: number
 }
 

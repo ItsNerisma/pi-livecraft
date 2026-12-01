@@ -2,6 +2,11 @@ import type { RecentSession, SessionSummary } from '../../../shared/types.ts'
 import { defaultExpandedWorkspaceSectionCount } from './workspace-sidebar.ts'
 
 /** One collapsible workspace section of the session sidebar. */
+export interface WorkspaceSessionNode extends RecentSession {
+  /** Delegated sessions or forks directly created from this session. */
+  children: WorkspaceSessionNode[]
+}
+
 export interface WorkspaceGroup {
   /** Canonical workspace directory shared by the section's sessions. */
   path: string
@@ -9,6 +14,8 @@ export interface WorkspaceGroup {
   name: string
   /** Visible session rows, most recent activity first. */
   sessions: RecentSession[]
+  /** Sessions arranged by their persisted parent-session paths. */
+  sessionTree: WorkspaceSessionNode[]
   /** Newest row timestamp, or 0 for a workspace that has no sessions yet. */
   latestActivity: number
 }
@@ -37,6 +44,7 @@ export function workspaceGroups(
         path,
         name: workspaceName(path, paths),
         sessions,
+        sessionTree: buildSessionTree(sessions),
         // Unknown activity from an unpersisted live session must not reorder the sections.
         latestActivity: sessions.reduce((latest, row) => Math.max(latest, row.updatedAt), 0),
       }
@@ -78,6 +86,48 @@ export function filterWorkspaceGroups(
 
 function matchRank(group: WorkspaceGroup, needle: string): number {
   return group.name.toLowerCase().startsWith(needle) ? 0 : 1
+}
+
+/** Arranges sessions beneath a listed parent while retaining orphans as roots. */
+function buildSessionTree(sessions: readonly RecentSession[]): WorkspaceSessionNode[] {
+  const nodes = new Map<string, WorkspaceSessionNode>(
+    sessions.map((session) => [session.sessionPath, { ...session, children: [] }]),
+  )
+  const roots: WorkspaceSessionNode[] = []
+
+  for (const node of nodes.values()) {
+    const parent = node.parentSessionPath ? nodes.get(node.parentSessionPath) : undefined
+    if (!parent || createsCycle(node, parent, nodes)) {
+      roots.push(node)
+    } else {
+      parent.children.push(node)
+    }
+  }
+
+  const sortTree = (node: WorkspaceSessionNode): void => {
+    node.children.sort(newestActivityFirst)
+    node.children.forEach(sortTree)
+  }
+  roots.sort(newestActivityFirst)
+  roots.forEach(sortTree)
+  return roots
+}
+
+function createsCycle(
+  node: WorkspaceSessionNode,
+  parent: WorkspaceSessionNode,
+  nodes: ReadonlyMap<string, WorkspaceSessionNode>,
+): boolean {
+  const seen = new Set<string>()
+  let ancestor: WorkspaceSessionNode | undefined = parent
+  while (ancestor && !seen.has(ancestor.sessionPath)) {
+    if (ancestor.sessionPath === node.sessionPath) return true
+    seen.add(ancestor.sessionPath)
+    ancestor = ancestor.parentSessionPath
+      ? nodes.get(ancestor.parentSessionPath)
+      : undefined
+  }
+  return false
 }
 
 /**

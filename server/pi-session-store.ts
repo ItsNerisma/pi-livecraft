@@ -23,6 +23,7 @@ interface PiSessionHeader {
   id: string
   timestamp: string
   cwd: string
+  parentSession?: string
 }
 
 interface PiSessionFile {
@@ -160,6 +161,7 @@ async function readPiSession(
     cwd,
     name: name || prompt || 'New session',
     sessionPath: canonicalPath,
+    ...(header.parentSession ? { parentSessionPath: header.parentSession } : {}),
     updatedAt: lastMessageAt ?? (Number.isNaN(createdAt) ? updatedAt : createdAt),
   }
 }
@@ -236,7 +238,15 @@ function parseHeader(line: string | undefined): PiSessionHeader | null {
     !value || value.type !== 'session' || typeof value.id !== 'string'
     || typeof value.timestamp !== 'string' || typeof value.cwd !== 'string'
   ) return null
-  return { type: 'session', id: value.id, timestamp: value.timestamp, cwd: value.cwd }
+  return {
+    type: 'session',
+    id: value.id,
+    timestamp: value.timestamp,
+    cwd: value.cwd,
+    ...(typeof value.parentSession === 'string' && value.parentSession.trim()
+      ? { parentSession: value.parentSession }
+      : {}),
+  }
 }
 
 function parseLine(line: string | undefined): Record<string, unknown> | null {

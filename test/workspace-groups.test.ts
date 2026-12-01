@@ -10,12 +10,18 @@ import {
 } from '../src/features/workspace/workspace-groups.ts'
 import { visibleWorkspaceSessionCount } from '../src/features/workspace/workspace-sidebar.ts'
 
-function session(cwd: string, id: string, updatedAt: number): RecentSession {
+function session(
+  cwd: string,
+  id: string,
+  updatedAt: number,
+  parentSessionPath?: string,
+): RecentSession {
   return {
     id,
     cwd,
     name: `Session ${id}`,
     sessionPath: `/sessions/${id}.jsonl`,
+    ...(parentSessionPath ? { parentSessionPath } : {}),
     updatedAt,
   }
 }
@@ -53,6 +59,25 @@ test('groups sessions by workspace with the newest activity first', () => {
     { path: '/old', latestActivity: 300 },
   ])
   assert.deepEqual(groups[1].sessions.map(({ id }) => id), ['old-2', 'old'])
+})
+
+test('nests child sessions beneath their parent and keeps orphaned children visible', () => {
+  const parent = session('/active', 'parent', 100)
+  const groups = workspaceGroups(
+    [
+      session('/active', 'child', 300, parent.sessionPath),
+      parent,
+      session('/active', 'sibling', 200, parent.sessionPath),
+      session('/active', 'orphan', 150, '/sessions/missing-parent.jsonl'),
+    ],
+    [],
+    [],
+    [],
+  )
+
+  assert.deepEqual(groups[0].sessionTree.map(({ id }) => id), ['orphan', 'parent'])
+  assert.deepEqual(groups[0].sessionTree[1].children.map(({ id }) => id), ['child', 'sibling'])
+  assert.equal(groups[0].sessions.length, 4)
 })
 
 test('keeps explicitly added workspaces without sessions after active ones', () => {

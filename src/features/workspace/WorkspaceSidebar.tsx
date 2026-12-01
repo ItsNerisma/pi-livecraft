@@ -13,7 +13,7 @@ import { sessionIndicator } from './session-indicator.ts'
 import { SessionStatusIndicator } from './SessionStatusIndicator.tsx'
 import type { SessionActionTarget } from './sidebar-sessions.ts'
 import { SessionRenameDialog } from './SessionRenameDialog.tsx'
-import type { WorkspaceGroup } from './workspace-groups.ts'
+import type { WorkspaceGroup, WorkspaceSessionNode } from './workspace-groups.ts'
 import { filterWorkspaceGroups } from './workspace-groups.ts'
 import {
   maxWorkspaceSidebarWidth,
@@ -102,10 +102,10 @@ export function WorkspaceSidebar({
       )
       : undefined
     // History may still be loading; the next render resolves the section.
-    if (!group) return
+    if (!sessionPath || !group) return
     revealedSelectionIdRef.current = selectedId
-    const index = group.sessions.findIndex((row) => row.sessionPath === sessionPath)
-    if (index < visibleWorkspaceSessionCount) return
+    const index = rootSessionIndex(group.sessionTree, sessionPath)
+    if (index < 0 || index < visibleWorkspaceSessionCount) return
     setExpandedWorkspacePaths((current) =>
       current.has(group.path) ? current : new Set(current).add(group.path)
     )
@@ -281,6 +281,65 @@ export function WorkspaceSidebar({
     }
   }
 
+  function renderSessionRow(recentSession: WorkspaceSessionNode) {
+    const activeSession = sessions.find((session) =>
+      session.sessionPath === recentSession.sessionPath && session.status !== 'exited'
+    )
+    const indicator = sessionIndicator(
+      activeSession,
+      selectedId,
+      compactingSessionIds,
+      completedSessionIds,
+    )
+    const sessionLabel = openingSessionPath === recentSession.sessionPath
+      ? 'Opening…'
+      : recentSession.name
+    const actionTarget: SessionActionTarget = {
+      cwd: recentSession.cwd,
+      name: recentSession.name,
+      sessionId: activeSession?.id,
+      sessionPath: recentSession.sessionPath,
+    }
+
+    return (
+      <div className='session-tree-node' key={recentSession.sessionPath}>
+        <Tooltip
+          hint='Right-click to rename, reload, or close the session'
+          label={`${recentSession.name}\n${
+            new Date(recentSession.updatedAt).toLocaleString('en-US')
+          }`}
+        >
+          <button
+            aria-haspopup='menu'
+            className={`session-item${activeSession?.id === selectedId ? ' selected' : ''}${
+              indicator ? ` ${indicator}` : ''
+            }`}
+            disabled={openingSessionPath === recentSession.sessionPath}
+            onContextMenu={(event) => openContextMenu(actionTarget, event)}
+            onKeyDown={(event) => openContextMenuFromKeyboard(actionTarget, event)}
+            onClick={() => openRow(recentSession)}
+            ref={activeSession?.id === selectedId ? selectedSessionRef : undefined}
+            type='button'
+          >
+            {indicator && <SessionStatusIndicator status={indicator} />}
+            <span>
+              <strong>{sessionLabel}</strong>
+            </span>
+          </button>
+        </Tooltip>
+        {recentSession.children.length > 0 && (
+          <div
+            aria-label={`Sub-sessions of ${recentSession.name}`}
+            className='session-tree-children'
+            role='group'
+          >
+            {recentSession.children.map(renderSessionRow)}
+          </div>
+        )}
+      </div>
+    )
+  }
+
   const contextMenuSessionPath = contextMenu?.target.sessionPath
   // Searching only narrows the list: a match keeps its collapse state and its small mode.
   const filtering = query.trim().length > 0
@@ -384,10 +443,10 @@ export function WorkspaceSidebar({
         {visibleGroups.map((group, index) => {
           const groupCollapsed = collapsedWorkspacePaths.has(group.path)
           const expanded = expandedWorkspacePaths.has(group.path)
-          const hiddenSessionCount = group.sessions.length - visibleWorkspaceSessionCount
+          const hiddenSessionCount = group.sessionTree.length - visibleWorkspaceSessionCount
           const visibleSessions = expanded
-            ? group.sessions
-            : group.sessions.slice(0, visibleWorkspaceSessionCount)
+            ? group.sessionTree
+            : group.sessionTree.slice(0, visibleWorkspaceSessionCount)
           const listId = `workspace-section-${index}`
           return (
             <section className='workspace-section' key={group.path}>
@@ -419,54 +478,7 @@ export function WorkspaceSidebar({
               </div>
               {!groupCollapsed && (
                 <div className='session-list' id={listId}>
-                  {visibleSessions.map((recentSession) => {
-                    const activeSession = sessions.find((session) =>
-                      session.sessionPath === recentSession.sessionPath
-                      && session.status !== 'exited'
-                    )
-                    const indicator = sessionIndicator(
-                      activeSession,
-                      selectedId,
-                      compactingSessionIds,
-                      completedSessionIds,
-                    )
-                    const sessionLabel = openingSessionPath === recentSession.sessionPath
-                      ? 'Opening…'
-                      : recentSession.name
-                    const actionTarget: SessionActionTarget = {
-                      cwd: recentSession.cwd,
-                      name: recentSession.name,
-                      sessionId: activeSession?.id,
-                      sessionPath: recentSession.sessionPath,
-                    }
-                    return (
-                      <Tooltip
-                        key={recentSession.sessionPath}
-                        hint='Right-click to rename, reload, or close the session'
-                        label={`${recentSession.name}\n${
-                          new Date(recentSession.updatedAt).toLocaleString('en-US')
-                        }`}
-                      >
-                        <button
-                          aria-haspopup='menu'
-                          className={`session-item${
-                            activeSession?.id === selectedId ? ' selected' : ''
-                          }${indicator ? ` ${indicator}` : ''}`}
-                          disabled={openingSessionPath === recentSession.sessionPath}
-                          onContextMenu={(event) => openContextMenu(actionTarget, event)}
-                          onKeyDown={(event) => openContextMenuFromKeyboard(actionTarget, event)}
-                          onClick={() => openRow(recentSession)}
-                          ref={activeSession?.id === selectedId ? selectedSessionRef : undefined}
-                          type='button'
-                        >
-                          {indicator && <SessionStatusIndicator status={indicator} />}
-                          <span>
-                            <strong>{sessionLabel}</strong>
-                          </span>
-                        </button>
-                      </Tooltip>
-                    )
-                  })}
+                  {visibleSessions.map(renderSessionRow)}
                   {hiddenSessionCount > 0 && (
                     <button
                       aria-controls={listId}
@@ -535,6 +547,15 @@ export function WorkspaceSidebar({
       )}
     </aside>
   )
+}
+
+function rootSessionIndex(
+  roots: readonly WorkspaceSessionNode[],
+  sessionPath: string,
+): number {
+  const contains = (node: WorkspaceSessionNode): boolean =>
+    node.sessionPath === sessionPath || node.children.some(contains)
+  return roots.findIndex(contains)
 }
 
 function SidebarToggleIcon({ collapsed }: { collapsed: boolean }) {

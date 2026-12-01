@@ -64,6 +64,31 @@ test('sorts canonical Pi sessions by their last message timestamp', async () => 
   ])
 })
 
+test('retains a child session parent path from the Pi header', async () => {
+  const { directory, workspace } = await fixture()
+  const parentPath = join(directory, 'parent.jsonl')
+  const childPath = join(directory, 'child.jsonl')
+  await writeSession(parentPath, workspace, 'parent', 'Parent session')
+  await writeSession(
+    childPath,
+    workspace,
+    'child',
+    'Child session',
+    undefined,
+    undefined,
+    parentPath,
+  )
+
+  const recent = await listRecentPiSessions(directory)
+  const parent = recent.find((session) => session.id === 'parent')
+  const child = recent.find((session) => session.id === 'child')
+
+  assert.ok(parent)
+  assert.ok(child)
+  assert.equal(parent.parentSessionPath, undefined)
+  assert.equal(child.parentSessionPath, await realpath(parentPath))
+})
+
 test('returns sessions from every workspace and omits stale cwd records', async () => {
   const { directory, workspace } = await fixture()
   const otherWorkspace = await mkdtemp(join(tmpdir(), 'pi-workspace-'))
@@ -205,12 +230,20 @@ async function writeSession(
   name: string,
   renamedName?: string,
   lastMessageTimestamp?: string,
+  parentSession?: string,
 ): Promise<void> {
   const timestamp = id === 'newer' ? '2026-07-19T10:00:00.000Z' : '2026-07-19T09:00:00.000Z'
   await writeFile(
     path,
     [
-      JSON.stringify({ type: 'session', version: 3, id, timestamp, cwd }),
+      JSON.stringify({
+        type: 'session',
+        version: 3,
+        id,
+        timestamp,
+        cwd,
+        ...(parentSession ? { parentSession } : {}),
+      }),
       JSON.stringify({ type: 'session_info', name }),
       JSON.stringify({
         type: 'message',
