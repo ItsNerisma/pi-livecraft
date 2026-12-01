@@ -27,6 +27,7 @@ import {
   type ToolExecution,
   type ToolResult,
 } from './tool-protocol.ts'
+import { createLiveFlushScheduler } from './live-flush-scheduler.ts'
 
 const emptySnapshot: SessionSnapshot = {
   state: null,
@@ -80,43 +81,43 @@ export function useConversationRuntime(
   const liveMessagesRef = useRef<LiveMessage[]>([])
   const liveMessageIndexRef = useRef(-1)
   const pendingLiveMessagesRef = useRef<LiveMessage[] | undefined>(undefined)
-  const liveUpdateFrameRef = useRef<number | undefined>(undefined)
+  const [liveFlushScheduler] = useState(() =>
+    createLiveFlushScheduler({
+      setTimeout: (callback, delayMs) => window.setTimeout(callback, delayMs),
+      clearTimeout: (handle) => window.clearTimeout(handle),
+    })
+  )
   selectedIdRef.current = selectedId
 
-  /** Applies the latest streamed assistant messages at most once per rendered frame. */
+  /** Applies the latest streamed assistant messages after cancelling their scheduled flush. */
   const flushLiveUpdates = useCallback(() => {
-    if (liveUpdateFrameRef.current !== undefined)
-      window.cancelAnimationFrame(liveUpdateFrameRef.current)
-    liveUpdateFrameRef.current = undefined
+    liveFlushScheduler.cancel()
     const pending = pendingLiveMessagesRef.current
     pendingLiveMessagesRef.current = undefined
     if (pending) {
       liveMessagesRef.current = pending
       setLiveMessages(pending)
     }
-  }, [])
+  }, [liveFlushScheduler])
 
-  /** Queues a complete public-RPC assistant message without rendering every SSE delta. */
+  /** Queues assistant message updates and renders the latest at most every 100 ms. */
   const queueLiveMessage = useCallback((message: JsonObject) => {
     const index = liveMessageIndexRef.current
     if (index < 0) return
     const next = [...(pendingLiveMessagesRef.current ?? liveMessagesRef.current)]
     next[index] = { ...next[index], message }
     pendingLiveMessagesRef.current = next
-    if (liveUpdateFrameRef.current !== undefined) return
-    liveUpdateFrameRef.current = window.requestAnimationFrame(flushLiveUpdates)
-  }, [flushLiveUpdates])
+    liveFlushScheduler.schedule(flushLiveUpdates)
+  }, [flushLiveUpdates, liveFlushScheduler])
 
   /** Clears streamed assistant messages when the displayed session changes. */
   const clearLiveMessages = useCallback(() => {
-    if (liveUpdateFrameRef.current !== undefined)
-      window.cancelAnimationFrame(liveUpdateFrameRef.current)
-    liveUpdateFrameRef.current = undefined
+    liveFlushScheduler.cancel()
     pendingLiveMessagesRef.current = undefined
     liveMessagesRef.current = []
     liveMessageIndexRef.current = -1
     setLiveMessages([])
-  }, [])
+  }, [liveFlushScheduler])
 
   /** Synchronizes the selected snapshot and replays newer buffered manager events. */
   const refreshSnapshot = useCallback((sessionId: string): Promise<SessionSnapshot | undefined> => {
@@ -234,7 +235,6 @@ export function useConversationRuntime(
       }
       const streamedToolCall = toolCallInUpdate(event)
       if (streamedToolCall) {
-        flushLiveUpdates()
         setToolExecutions((current) =>
           applyToolCallUpdate(current, streamedToolCall, crypto.randomUUID())
         )
@@ -357,6 +357,8 @@ export function useConversationRuntime(
     requestStartedAtRef.current = undefined
     void refreshSnapshot(selectedId)
   }, [clearLiveMessages, refreshSnapshot, selectedId])
+
+  useEffect(() => () => liveFlushScheduler.cancel(), [liveFlushScheduler])
 
   const addPendingSteering = useCallback((message: string): void => {
     setPendingSteering((current) => [...current, message])
