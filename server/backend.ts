@@ -476,8 +476,9 @@ async function route(request: IncomingMessage, response: ServerResponse): Promis
   const snapshotMatch = url.pathname.match(/^\/api\/sessions\/([^/]+)\/snapshot$/)
   if (method === 'GET' && snapshotMatch) {
     const sessionId = decodeURIComponent(snapshotMatch[1])
-    const [state, entries, models, commands, stats, forkMessages] = await Promise.all([
-      piCommand(sessionId, { type: 'get_state' }),
+    // Read state before the potentially large history request so it cannot be held up by it.
+    const state = await piCommand(sessionId, { type: 'get_state' })
+    const [entries, models, commands, stats, forkMessages] = await Promise.all([
       piCommand(sessionId, { type: 'get_entries' }),
       piCommand(sessionId, { type: 'get_available_models' }),
       piCommand(sessionId, { type: 'get_commands' }),

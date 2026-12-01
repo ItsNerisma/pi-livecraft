@@ -24,8 +24,9 @@ No command whitelist or semantic filter is applied. The backend only checks that
 ### 1. Snapshot — selection and event reconciliation
 
 The frontend calls `getSnapshot(sessionId)` when a session is selected and when Pi events require
-history reconciliation. Each request triggers six Pi commands in parallel inside
-`server/backend.ts`:
+history reconciliation. Inside `server/backend.ts`, each request asks Pi for `get_state` first, then
+starts the other five commands in parallel. This keeps the snapshot's potentially large
+`get_entries` request from delaying its own `get_state` request:
 
 | Command | Returns |
 |---|---|
@@ -41,6 +42,10 @@ visible custom messages, marks forkable user messages with their entry ID, and r
 compactions as visible custom messages. It then assembles
 the result into a `SessionSnapshot` and sends it to the frontend as JSON. These six commands are
 the only ones called as part of snapshot refreshes; you never need to invoke them yourself.
+`get_entries` still returns the complete entry list: its `since` cursor can fetch newer entries,
+but the RPC does not provide a page of older entries. Snapshot loading therefore still reads the
+full history; the conversation's progressive rendering only delays mounting older messages in the
+browser.
 
 ### 2. Arbitrary commands — on demand
 
