@@ -32,6 +32,8 @@ The tooltip appears after a short delay (600ms) to avoid flickering during quick
 - Renders via `createPortal` to `document.body`, so sidebar or modal overflow won't clip it
 - Position recalculates on scroll and resize
 - Automatically flips below the trigger if there's insufficient space above
+- Hides on click and as soon as the pointer moves outside the trigger, so an activation that moves, replaces, or disables the trigger cannot leave it on screen
+- Re-entering during the fade-out brings the same tooltip back instead of mounting a second one
 
 ## Code highlighting
 

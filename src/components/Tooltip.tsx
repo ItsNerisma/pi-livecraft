@@ -37,6 +37,17 @@ export function Tooltip({
     }
   }, [])
 
+  const hide = useCallback((): void => {
+    // Already fading out: keep the pending unmount instead of postponing it on every pointer move.
+    if (hideTimer.current !== null) return
+    clearTimers()
+    setEntered(false)
+    hideTimer.current = window.setTimeout(() => {
+      setMounted(false)
+      triggerRef.current = null
+    }, HIDE_TRANSITION_MS)
+  }, [clearTimers])
+
   useLayoutEffect(() => {
     if (!mounted) return
     const updatePosition = (): void => {
@@ -87,24 +98,34 @@ export function Tooltip({
     }
   }, [clearTimers])
 
+  // Hide a visible tooltip as soon as the pointer is outside its trigger. Pointer boundary
+  // events are not enough: clicking a row can move, replace, or disable its trigger, so the
+  // leave event never reaches the host and the tooltip would stay on screen.
+  useEffect(() => {
+    if (!mounted) return
+    const hideWhenPointerLeaves = (event: PointerEvent): void => {
+      if (event.target instanceof Node && hostRef.current?.contains(event.target)) return
+      hide()
+    }
+    window.addEventListener('pointermove', hideWhenPointerLeaves)
+    return () => window.removeEventListener('pointermove', hideWhenPointerLeaves)
+  }, [mounted, hide])
+
   function show(eventTarget: EventTarget | null): void {
     if (pointerDismissed.current || !(eventTarget instanceof Element)) return
     clearTimers()
     triggerRef.current = eventTarget
+    // The tooltip is still fading out: bring it back immediately instead of cancelling its
+    // unmount, which would leave an invisible portal mounted.
+    if (mounted) {
+      setEntered(true)
+      return
+    }
     showTimer.current = window.setTimeout(() => {
       if (!triggerRef.current?.isConnected) return
       setPosition(null)
       setMounted(true)
     }, SHOW_DELAY_MS)
-  }
-
-  function hide(): void {
-    clearTimers()
-    setEntered(false)
-    hideTimer.current = window.setTimeout(() => {
-      setMounted(false)
-      triggerRef.current = null
-    }, HIDE_TRANSITION_MS)
   }
 
   // Keep a clicked tooltip dismissed until the pointer physically moves beyond its trigger.
