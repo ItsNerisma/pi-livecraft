@@ -137,7 +137,11 @@ export const Markdown = memo(function Markdown(
   }, [children, streaming])
 
   useEffect(() => () => {
-    if (pendingTimer.current !== undefined) window.clearTimeout(pendingTimer.current)
+    if (pendingTimer.current === undefined) return
+    window.clearTimeout(pendingTimer.current)
+    // StrictMode re-runs effects after a simulated unmount; a cleared handle left in place would
+    // make every later streamed update wait for a timer that no longer exists.
+    pendingTimer.current = undefined
   }, [])
 
   return (
