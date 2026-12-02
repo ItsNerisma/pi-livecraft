@@ -121,6 +121,13 @@ const conversationViewDetails = {
 type ConversationView = keyof typeof conversationViewDetails
 
 const gitRefreshDelayMs = 250
+/** Tools whose run creates a delegated Pi session in process, outside the manager. */
+const delegatedSessionToolNames = new Set(['delegate'])
+/**
+ * Rescan delays after a delegation starts: Pi loads its extensions and models before the
+ * delegated session file exists, so one attempt would race that setup.
+ */
+const delegatedSessionRefreshDelaysMs = [1_500, 5_000]
 const managerUnavailableMessage = 'Pi manager is unavailable'
 const managerUnavailableToastDelayMs = 1_000
 
@@ -246,6 +253,8 @@ function App() {
   const loadingTimerRef = useRef<number>(0)
   const gitRefreshVersionRef = useRef(0)
   const gitRefreshTimerRef = useRef<number | undefined>(undefined)
+  const delegatedSessionRefreshTimersRef = useRef(new Set<number>())
+  const unrevealedDelegatedSessionsRef = useRef(new Set<string>())
   const agentResponsesSentRef = useRef(new Set<string>())
 
   // Conversation timing and quotas
@@ -585,6 +594,27 @@ function App() {
     }, gitRefreshDelayMs)
   }, [refreshGit, workspacePath])
 
+  /**
+   * Rescans history once per delegated tool call. Pi writes delegated sessions in its own
+   * process, so the manager broadcasts no event for them: the delegating call is the only
+   * announcement, and its first progress update proves the child session file exists.
+   */
+  const revealDelegatedSession = useCallback((toolCallId: string): void => {
+    if (!unrevealedDelegatedSessionsRef.current.delete(toolCallId)) return
+    void refreshSessions()
+  }, [refreshSessions])
+  /** Arms the rescans that reveal a delegated session whose child file appears after the call started. */
+  const scheduleDelegatedSessionReveal = useCallback((toolCallId: string): void => {
+    unrevealedDelegatedSessionsRef.current.add(toolCallId)
+    for (const delay of delegatedSessionRefreshDelaysMs) {
+      const timer = window.setTimeout(() => {
+        delegatedSessionRefreshTimersRef.current.delete(timer)
+        revealDelegatedSession(toolCallId)
+      }, delay)
+      delegatedSessionRefreshTimersRef.current.add(timer)
+    }
+  }, [revealDelegatedSession])
+
   /** Refreshes quotas, allowing manual clicks to bypass automatic throttling. */
   const refreshSessionQuotas = useCallback(
     async (sessionId: string, automatic: boolean): Promise<void> => {
@@ -645,6 +675,10 @@ function App() {
       }
     }
   }, [refreshGit])
+  useEffect(() => () => {
+    for (const timer of delegatedSessionRefreshTimersRef.current) window.clearTimeout(timer)
+    delegatedSessionRefreshTimersRef.current.clear()
+  }, [])
   useEffect(() => {
     void getQuotas().then(setQuotas).catch(() => undefined)
   }, [])
@@ -692,6 +726,14 @@ function App() {
         )
       }
       if (event.type === 'tool_execution_end') scheduleGitRefresh()
+      if (
+        typeof event.toolCallId === 'string' && typeof event.toolName === 'string'
+        && delegatedSessionToolNames.has(event.toolName)
+      ) {
+        if (event.type === 'tool_execution_start')
+          scheduleDelegatedSessionReveal(event.toolCallId)
+        if (event.type === 'tool_execution_update') revealDelegatedSession(event.toolCallId)
+      }
       if (
         event.type === 'extension_ui_request' && event.method === 'setStatus'
         && event.statusKey === 'agent'
@@ -763,6 +805,8 @@ function App() {
       refreshSnapshot,
       refreshSessionQuotas,
       refreshSessions,
+      revealDelegatedSession,
+      scheduleDelegatedSessionReveal,
       scheduleGitRefresh,
       renameSession,
       selectCreatedSession,
