@@ -14,7 +14,7 @@ import { SessionStatusIndicator } from './SessionStatusIndicator.tsx'
 import type { SessionActionTarget } from './sidebar-sessions.ts'
 import { SessionRenameDialog } from './SessionRenameDialog.tsx'
 import type { WorkspaceGroup, WorkspaceSessionNode } from './workspace-groups.ts'
-import { filterWorkspaceGroups } from './workspace-groups.ts'
+import { filterWorkspaceGroups, sessionTreeContains } from './workspace-groups.ts'
 import {
   maxWorkspaceSidebarWidth,
   minWorkspaceSidebarWidth,
@@ -292,6 +292,10 @@ export function WorkspaceSidebar({
     }
   }
 
+  const selectedSessionPath = sessions.find((session) => session.id === selectedId)?.sessionPath
+  // The row being opened counts as selected: opening a delegated session must not fold its group.
+  const revealedSessionPath = selectedSessionPath ?? (openingSessionPath || undefined)
+
   function renderSessionRow(
     recentSession: WorkspaceSessionNode,
     isSubSession = false,
@@ -315,8 +319,10 @@ export function WorkspaceSidebar({
       sessionPath: recentSession.sessionPath,
     }
 
+    // Selecting a delegated session must not fold the group that holds it out of sight.
     const childrenExpanded = sessionExpansionOverrides.get(recentSession.sessionPath)
-      ?? (activeSession?.id === selectedId)
+      ?? (revealedSessionPath !== undefined
+        && sessionTreeContains(recentSession, revealedSessionPath))
     const childrenCollapsed = !childrenExpanded
     const childrenId = `sub-sessions-${recentSession.id}`
 
@@ -593,9 +599,7 @@ function rootSessionIndex(
   roots: readonly WorkspaceSessionNode[],
   sessionPath: string,
 ): number {
-  const contains = (node: WorkspaceSessionNode): boolean =>
-    node.sessionPath === sessionPath || node.children.some(contains)
-  return roots.findIndex(contains)
+  return roots.findIndex((node) => sessionTreeContains(node, sessionPath))
 }
 
 function SidebarToggleIcon({ collapsed }: { collapsed: boolean }) {

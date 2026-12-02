@@ -4,6 +4,7 @@ import type { RecentSession, SessionSummary } from '../shared/types.ts'
 import {
   defaultCollapsedWorkspacePaths,
   filterWorkspaceGroups,
+  sessionTreeContains,
   sidebarSessionRows,
   workspaceGroups,
   workspaceName,
@@ -78,6 +79,30 @@ test('nests child sessions beneath their parent and keeps orphaned children visi
   assert.deepEqual(groups[0].sessionTree.map(({ id }) => id), ['orphan', 'parent'])
   assert.deepEqual(groups[0].sessionTree[1].children.map(({ id }) => id), ['child', 'sibling'])
   assert.equal(groups[0].sessions.length, 4)
+})
+
+test('keeps the subtree of a selected delegated session reachable', () => {
+  const parent = session('/active', 'parent', 100)
+  const child = session('/active', 'child', 300, parent.sessionPath)
+  const grandchild = session('/active', 'grandchild', 400, child.sessionPath)
+  const sibling = session('/active', 'sibling', 200, parent.sessionPath)
+  const [node] = workspaceGroups([parent, child, grandchild, sibling], [], [], [])[0].sessionTree
+
+  assert.equal(sessionTreeContains(node, parent.sessionPath), true, 'the node itself')
+  assert.equal(sessionTreeContains(node, child.sessionPath), true, 'a direct child')
+  assert.equal(
+    sessionTreeContains(node, grandchild.sessionPath),
+    true,
+    'a nested delegated session',
+  )
+  const childNode = node.children.find((candidate) => candidate.id === 'child')
+  assert.ok(childNode)
+  assert.equal(
+    sessionTreeContains(childNode, sibling.sessionPath),
+    false,
+    'a sibling subtree stays out',
+  )
+  assert.equal(sessionTreeContains(node, '/sessions/missing.jsonl'), false)
 })
 
 test('keeps explicitly added workspaces without sessions after active ones', () => {

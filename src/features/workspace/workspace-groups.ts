@@ -113,6 +113,15 @@ function buildSessionTree(sessions: readonly RecentSession[]): WorkspaceSessionN
   return roots
 }
 
+/** Whether a session path belongs to a node's subtree, the node itself included. */
+export function sessionTreeContains(
+  node: WorkspaceSessionNode,
+  sessionPath: string,
+): boolean {
+  return node.sessionPath === sessionPath
+    || node.children.some((child) => sessionTreeContains(child, sessionPath))
+}
+
 function createsCycle(
   node: WorkspaceSessionNode,
   parent: WorkspaceSessionNode,
