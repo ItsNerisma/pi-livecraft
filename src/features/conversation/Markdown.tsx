@@ -28,6 +28,9 @@ const highlightedLanguages = new Set([
   'typescript',
 ])
 
+/** Minimum gap between two Markdown paints of the same streamed block. */
+const streamingThrottleMs = 100
+
 /** Minimal shape of the HAST nodes React-Markdown hands to block renderers. */
 interface MarkdownNode {
   children?: MarkdownNode[]
@@ -118,30 +121,43 @@ export const Markdown = memo(function Markdown(
 ) {
   const [throttledChildren, setThrottledChildren] = useState(children)
   const latestChildren = useRef(children)
-  const pendingTimer = useRef<number | undefined>(undefined)
+  /** Start of the current paint window; undefined while a stream can paint immediately. */
+  const windowStart = useRef<number | undefined>(undefined)
+  const trailingTimer = useRef<number | undefined>(undefined)
 
   useEffect(() => {
     latestChildren.current = children
     if (!streaming) {
-      if (pendingTimer.current !== undefined) window.clearTimeout(pendingTimer.current)
-      pendingTimer.current = undefined
+      if (trailingTimer.current !== undefined) window.clearTimeout(trailingTimer.current)
+      trailingTimer.current = undefined
+      windowStart.current = undefined
       setThrottledChildren(children)
       return
     }
-    if (pendingTimer.current === undefined) {
-      pendingTimer.current = window.setTimeout(() => {
-        pendingTimer.current = undefined
-        setThrottledChildren(latestChildren.current)
-      }, 100)
+    // A stream paints its first chunk immediately, then holds later chunks until the window ends:
+    // re-parsing the whole block per delta costs more than the 100 ms it saves.
+    const now = performance.now()
+    const elapsed = windowStart.current === undefined
+      ? streamingThrottleMs
+      : now - windowStart.current
+    if (elapsed >= streamingThrottleMs) {
+      windowStart.current = now
+      setThrottledChildren(children)
+      return
     }
+    trailingTimer.current ??= window.setTimeout(() => {
+      trailingTimer.current = undefined
+      windowStart.current = performance.now()
+      setThrottledChildren(latestChildren.current)
+    }, streamingThrottleMs - elapsed)
   }, [children, streaming])
 
   useEffect(() => () => {
-    if (pendingTimer.current === undefined) return
-    window.clearTimeout(pendingTimer.current)
+    if (trailingTimer.current === undefined) return
+    window.clearTimeout(trailingTimer.current)
     // StrictMode re-runs effects after a simulated unmount; a cleared handle left in place would
     // make every later streamed update wait for a timer that no longer exists.
-    pendingTimer.current = undefined
+    trailingTimer.current = undefined
   }, [])
 
   return (

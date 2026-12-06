@@ -54,8 +54,25 @@ function extractUserText(message: JsonObject): string | null {
   return messageText(message.content) || null
 }
 
-/** Returns a stable comparison key without reserializing the same message for every candidate. */
+/**
+ * Comparison keys by message object.
+ *
+ * The thread recomputes reconciliation on every streamed flush while history objects stay
+ * identical between snapshots, and a key serializes a whole message content. Messages are
+ * treated as immutable throughout the frontend, so an object's key never changes.
+ */
+const matchKeys = new WeakMap<JsonObject, string | null>()
+
+/** Returns a stable comparison key without reserializing the same message on every flush. */
 function messageMatchKey(message: JsonObject): string | null {
+  if (matchKeys.has(message)) return matchKeys.get(message) ?? null
+  const key = computeMatchKey(message)
+  matchKeys.set(message, key)
+  return key
+}
+
+/** Derives the key that pairs a message with its counterpart in the other source. */
+function computeMatchKey(message: JsonObject): string | null {
   const userText = extractUserText(message)
   if (userText !== null) return `user\u0000${userText}`
   const assistantContent = assistantContentKey(message)
