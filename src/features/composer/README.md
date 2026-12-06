@@ -45,7 +45,9 @@ All data arrives through props. The Composer never calls the backend directly.
 - `behavior` — `steer`, `interrupt`, or `followUp`; only visible while Pi is running.
   `steer` and `followUp` travel as `streamingBehavior`; `interrupt` sends `abort`
   first, waits for Pi to become idle, then sends a plain `prompt`.
-- `submitting` — prevents double-send during the API call.
+- `submitting` — prevents double-send while a command is being accepted. A `/compact`
+  command is dispatched without holding it: Pi answers only when summarization ends, and the
+  draft stays editable during the compaction.
 - `preparingImages` — blocks send while clipboard images are being converted.
 - `improving`, `improvePreset`, `suggestion` — isolated rewrite request and explicit comparison.
 - `previewingPrompt`, `savedPrompts`, `promptSave`, `savingPrompt` — prompt preview and save flow.

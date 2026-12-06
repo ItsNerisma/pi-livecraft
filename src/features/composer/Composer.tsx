@@ -412,7 +412,9 @@ export const Composer = memo(function Composer({
     setImages([])
     try {
       if (isCompactCommandDraft(nextMessage)) {
-        await onCommand({ type: 'compact' })
+        // Pi answers a compact command only once summarization ends. Awaiting it here would keep
+        // `submitting` true and lock the draft for the whole compaction.
+        void onCommand({ type: 'compact' }).catch(onError)
         return
       }
       await onSend(
