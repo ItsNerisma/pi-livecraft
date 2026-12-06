@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, realpath, utimes, writeFile } from 'node:fs/promises'
+import { appendFile, mkdtemp, mkdir, realpath, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
 import test from 'node:test'
@@ -221,6 +221,18 @@ test('reads the newest entry of a large session file even when it exceeds one ta
   assert.equal(recent[0].name, 'Big session')
   // updatedAt reflects the final entry's timestamp; if it were ignored, this would fall back to 09:00.
   assert.equal(recent[0].updatedAt, Date.parse('2026-07-19T11:00:00.000Z'))
+})
+
+test('rereads a session whose name changed after it was listed', async () => {
+  const { directory, workspace } = await fixture()
+  const path = join(directory, 'live.jsonl')
+  await writeSession(path, workspace, 'live', 'First name')
+  assert.equal((await listRecentPiSessions(directory))[0].name, 'First name')
+
+  await appendFile(path, `\n${JSON.stringify({ type: 'session_info', name: 'Renamed' })}\n`)
+
+  const [renamed] = await listRecentPiSessions(directory)
+  assert.equal(renamed.name, 'Renamed')
 })
 
 async function writeSession(

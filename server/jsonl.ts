@@ -1,19 +1,25 @@
-import { StringDecoder } from 'node:string_decoder'
-
 const DEFAULT_MAX_RECORD_SIZE = 4 * 1024 * 1024
 /** Pi returns a complete session history in one JSONL record; keep that path bounded separately. */
 // ponytail: 64 MiB bounds local RPC buffering; chunk get_entries if larger histories become common.
 export const MAX_SESSION_RECORD_SIZE = 64 * 1024 * 1024
 
+const newlineByte = 0x0a
+
 /**
  * Decodes a strict JSONL stream without treating Unicode separators as line
  * endings, according to Pi's RPC protocol.
+ *
+ * Records arrive in transport-sized chunks, and Pi sends whole session
+ * histories as a single record. Buffering the raw bytes and decoding each
+ * record once at its newline keeps the work linear in the stream size.
  */
 export class JsonLineDecoder {
-  readonly #decoder = new StringDecoder('utf8')
   readonly #onValue: (value: unknown) => void
+  /** Counts UTF-8 bytes, so the guard bounds the memory a record actually holds. */
   readonly #maxRecordSize: number
-  #buffer = ''
+  /** Bytes of the record that has not reached its newline yet. */
+  #pending: Buffer[] = []
+  #pendingBytes = 0
 
   constructor(onValue: (value: unknown) => void, maxRecordSize = DEFAULT_MAX_RECORD_SIZE) {
     this.#onValue = onValue
@@ -21,35 +27,45 @@ export class JsonLineDecoder {
   }
 
   push(chunk: Buffer | string): void {
-    this.#buffer += typeof chunk === 'string' ? chunk : this.#decoder.write(chunk)
-    this.#drain(false)
+    const bytes = typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : chunk
+    let start = 0
+    let newlineIndex = bytes.indexOf(newlineByte, start)
+    while (newlineIndex !== -1) {
+      this.#parse(this.#takeRecord(bytes.subarray(start, newlineIndex)))
+      start = newlineIndex + 1
+      newlineIndex = bytes.indexOf(newlineByte, start)
+    }
+    this.#append(bytes.subarray(start))
   }
 
   end(): void {
-    this.#buffer += this.#decoder.end()
-    this.#drain(true)
+    if (this.#pendingBytes === 0) return
+    this.#parse(this.#takeRecord(Buffer.alloc(0)))
   }
 
-  #drain(flush: boolean): void {
-    let newlineIndex = this.#buffer.indexOf('\n')
-    while (newlineIndex !== -1) {
-      if (newlineIndex > this.#maxRecordSize) this.#throwRecordSizeError()
-      this.#parse(this.#buffer.slice(0, newlineIndex))
-      this.#buffer = this.#buffer.slice(newlineIndex + 1)
-      newlineIndex = this.#buffer.indexOf('\n')
-    }
-
-    if (this.#buffer.length > this.#maxRecordSize) this.#throwRecordSizeError()
-
-    if (flush && this.#buffer.length > 0) {
-      this.#parse(this.#buffer)
-      this.#buffer = ''
-    }
+  /** Joins the buffered parts with `tail` into one record, then starts the next record. */
+  #takeRecord(tail: Buffer): string {
+    const pendingBytes = this.#pendingBytes + tail.length
+    if (pendingBytes > this.#maxRecordSize) this.#throwRecordSizeError()
+    const record = this.#pending.length === 0
+      ? tail
+      : Buffer.concat(tail.length === 0 ? this.#pending : [...this.#pending, tail], pendingBytes)
+    this.#pending = []
+    this.#pendingBytes = 0
+    return record.toString('utf8')
   }
 
-  #parse(line: string): void {
-    const normalizedLine = line.endsWith('\r') ? line.slice(0, -1) : line
-    if (normalizedLine.length > 0) this.#onValue(JSON.parse(normalizedLine))
+  /** Retains bytes that may still belong to an incomplete record. */
+  #append(bytes: Buffer): void {
+    if (bytes.length === 0) return
+    this.#pending.push(bytes)
+    this.#pendingBytes += bytes.length
+    if (this.#pendingBytes > this.#maxRecordSize) this.#throwRecordSizeError()
+  }
+
+  #parse(record: string): void {
+    const normalizedRecord = record.endsWith('\r') ? record.slice(0, -1) : record
+    if (normalizedRecord.length > 0) this.#onValue(JSON.parse(normalizedRecord))
   }
 
   #throwRecordSizeError(): never {

@@ -38,6 +38,28 @@ const HEAD_CHUNK_BYTES = 64 * 1024
 const TAIL_CHUNK_BYTES = 64 * 1024
 const TAIL_SCAN_BUDGET = 2 * 1024 * 1024
 
+interface FileStats {
+  mtimeMs: number
+  size: number
+}
+
+interface CachedSession {
+  stats: FileStats
+  file: PiSessionFile | null
+  /** Undefined until the session's name and latest activity have been read. */
+  session?: RecentSession | null
+}
+
+/**
+ * Parsed session metadata keyed by canonical path, reused across refreshes.
+ *
+ * The sidebar rescans every session on each event, which costs a head read
+ * per file and a tail read per visible session. Pi only appends to these
+ * files, so their size and modification time identify a version without
+ * reading it again.
+ */
+const sessionCache = new Map<string, CachedSession>()
+
 /**
  * Lists resumable Pi sessions across every workspace, capped per working directory.
  * The sidebar groups the result by each session's canonical `cwd`.
@@ -47,19 +69,19 @@ export async function listRecentPiSessions(
 ): Promise<RecentSession[]> {
   const paths = await listSessionFiles(directory)
 
-  const withMtime = await Promise.all(
-    paths.map(async (path) => ({ path, mtime: (await stat(path)).mtimeMs })),
+  const withStats = await Promise.all(
+    paths.map(async (path) => ({ path, stats: await fileStats(path) })),
   )
-  withMtime.sort((left, right) => right.mtime - left.mtime)
-  const indexed: Array<{ mtime: number; sessionFile: PiSessionFile }> = []
-  for (let index = 0; index < withMtime.length; index += SESSION_SCAN_BATCH_SIZE) {
-    const batch = withMtime.slice(index, index + SESSION_SCAN_BATCH_SIZE)
-    const entries = await Promise.all(batch.map(async ({ path, mtime }) => ({
-      mtime,
-      sessionFile: await readPiSessionFile(path),
+  withStats.sort((left, right) => right.stats.mtimeMs - left.stats.mtimeMs)
+  const indexed: Array<{ stats: FileStats; sessionFile: PiSessionFile }> = []
+  for (let index = 0; index < withStats.length; index += SESSION_SCAN_BATCH_SIZE) {
+    const batch = withStats.slice(index, index + SESSION_SCAN_BATCH_SIZE)
+    const entries = await Promise.all(batch.map(async ({ path, stats }) => ({
+      stats,
+      sessionFile: await readPiSessionFile(path, stats),
     })))
     indexed.push(
-      ...entries.filter((entry): entry is { mtime: number; sessionFile: PiSessionFile } =>
+      ...entries.filter((entry): entry is { stats: FileStats; sessionFile: PiSessionFile } =>
         entry.sessionFile !== null
       ),
     )
@@ -68,10 +90,10 @@ export async function listRecentPiSessions(
   // Read the full summaries only until each workspace has enough visible sessions.
   const perWorkspace = new Map<string, number>()
   const recent: RecentSession[] = []
-  for (const { mtime, sessionFile } of indexed) {
+  for (const { stats, sessionFile } of indexed) {
     const count = perWorkspace.get(sessionFile.cwd) ?? 0
     if (count >= MAX_SESSIONS_PER_WORKSPACE) continue
-    const session = await readPiSession(sessionFile.canonicalPath, mtime, sessionFile)
+    const session = await readPiSession(sessionFile, stats)
     if (!session) continue
     perWorkspace.set(sessionFile.cwd, count + 1)
     recent.push(session)
@@ -92,7 +114,9 @@ export async function loadPiSession(path: string): Promise<RecentSession> {
   const relativePath = relative(canonicalDirectory, canonicalPath)
   if (!relativePath || relativePath.startsWith(`..${sep}`) || isAbsolute(relativePath))
     throw new Error('Pi session file must be stored in the Pi session directory')
-  const session = await readPiSession(canonicalPath, (await stat(canonicalPath)).mtimeMs)
+  const stats = await fileStats(canonicalPath)
+  const file = await readPiSessionFile(canonicalPath, stats)
+  const session = file ? await readPiSession(file, stats) : null
   if (!session) throw new Error('Invalid Pi session file')
   return session
 }
@@ -117,15 +141,24 @@ async function listSessionFiles(directory: string): Promise<string[]> {
 
 /** Extracts a session's identity, name, and latest activity without loading its full history. */
 async function readPiSession(
-  path: string,
-  updatedAt: number,
-  sessionFile?: PiSessionFile,
+  file: PiSessionFile,
+  stats: FileStats,
 ): Promise<RecentSession | null> {
-  const file = sessionFile ?? await readPiSessionFile(path)
-  if (!file) return null
+  const cached = cachedSession(file.canonicalPath, stats)
+  if (cached?.session !== undefined) return cached.session
+  const session = await summarizePiSession(file, stats)
+  sessionCache.set(file.canonicalPath, { stats, file, session })
+  return session
+}
+
+/** Reads a session's head and tail to build the summary the sidebar displays. */
+async function summarizePiSession(
+  file: PiSessionFile,
+  stats: FileStats,
+): Promise<RecentSession | null> {
   let lines: string[]
   try {
-    lines = await readSessionLines(file.canonicalPath)
+    lines = await readSessionLines(file.canonicalPath, stats.size)
   } catch {
     return null
   }
@@ -162,18 +195,27 @@ async function readPiSession(
     name: name || prompt || 'New session',
     sessionPath: canonicalPath,
     ...(header.parentSession ? { parentSessionPath: header.parentSession } : {}),
-    updatedAt: lastMessageAt ?? (Number.isNaN(createdAt) ? updatedAt : createdAt),
+    updatedAt: lastMessageAt ?? (Number.isNaN(createdAt) ? stats.mtimeMs : createdAt),
   }
 }
 
 /** Reads and resolves the small JSONL header needed to group session files by workspace. */
-async function readPiSessionFile(path: string): Promise<PiSessionFile | null> {
+async function readPiSessionFile(path: string, stats: FileStats): Promise<PiSessionFile | null> {
   let canonicalPath: string
   try {
     canonicalPath = await realpath(path)
   } catch {
     return null
   }
+  const cached = cachedSession(canonicalPath, stats)
+  if (cached) return cached.file
+  const file = await readSessionHeader(canonicalPath)
+  sessionCache.set(canonicalPath, { stats, file })
+  return file
+}
+
+/** Parses a session's identity from its first line and canonicalizes its workspace. */
+async function readSessionHeader(canonicalPath: string): Promise<PiSessionFile | null> {
   let handle: FileHandle | undefined
   try {
     handle = await open(canonicalPath, 'r')
@@ -202,8 +244,7 @@ async function readPiSessionFile(path: string): Promise<PiSessionFile | null> {
  *  Gigabytes of middle history never need to be parsed to render the recent-session list.
  *  A single entry may itself be huge (tool outputs), so the end is scanned backward in chunks
  *  until a complete JSON line is found rather than assuming a fixed tail fits. */
-async function readSessionLines(path: string): Promise<string[]> {
-  const size = (await stat(path)).size
+async function readSessionLines(path: string, size: number): Promise<string[]> {
   if (size <= HEAD_CHUNK_BYTES + TAIL_CHUNK_BYTES) return (await readFile(path, 'utf8')).split('\n')
   let handle: FileHandle | undefined
   try {
@@ -230,6 +271,20 @@ async function readSessionLines(path: string): Promise<string[]> {
 /** True when the accumulated text contains at least one complete JSON line. */
 function hasParseableLine(text: string): boolean {
   return text.split('\n').some((line) => parseLine(line) !== null)
+}
+
+/** Reads the size and modification time that identify the current version of a file. */
+async function fileStats(path: string): Promise<FileStats> {
+  const { mtimeMs, size } = await stat(path)
+  return { mtimeMs, size }
+}
+
+/** Returns a cached entry only while the file still matches its recorded version. */
+function cachedSession(path: string, stats: FileStats): CachedSession | undefined {
+  const cached = sessionCache.get(path)
+  if (!cached || cached.stats.mtimeMs !== stats.mtimeMs || cached.stats.size !== stats.size)
+    return undefined
+  return cached
 }
 
 function parseHeader(line: string | undefined): PiSessionHeader | null {
