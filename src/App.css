@@ -5,6 +5,7 @@
 @import "./features/quotas/quotas.css";
 @import "./features/todo/todo.css";
 @import "./features/conversation/conversation.css";
+@import "./features/conversation/session-transcript.css";
 @import "./features/conversation/messages.css";
 @import "./features/conversation/tool-call.css";
 @import "./features/conversation/conversation-actions.css";

@@ -34,6 +34,7 @@ import {
   WorkspaceFileError,
 } from './workspace-file.ts'
 import { activeSessionMessages, LiveSessionEvents } from './session-snapshot.ts'
+import { readPiSessionTranscript } from './session-transcript.ts'
 import { loadPromptTemplates, savePromptTemplate } from './prompt-templates.ts'
 import {
   downloadableModelSizes,
@@ -201,6 +202,13 @@ async function route(request: IncomingMessage, response: ServerResponse): Promis
 
   if (method === 'GET' && url.pathname === '/api/sessions/recent') {
     sendJson(response, 200, await listRecentPiSessions())
+    return
+  }
+
+  if (method === 'GET' && url.pathname === '/api/sessions/transcript') {
+    const sessionPath = url.searchParams.get('path')
+    if (!sessionPath) throw new HttpError(400, 'Session path is required')
+    sendJson(response, 200, await readPiSessionTranscript(sessionPath))
     return
   }
 

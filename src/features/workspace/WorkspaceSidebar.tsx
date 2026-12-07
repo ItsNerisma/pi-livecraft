@@ -32,6 +32,8 @@ interface WorkspaceSidebarProps {
   collapsedWorkspacePaths: ReadonlySet<string>
   compactingSessionIds: ReadonlySet<string>
   completedSessionIds: ReadonlySet<string>
+  /** Session file currently followed read-only, if any; it owns the visible pane. */
+  followedSessionPath: string
   groups: WorkspaceGroup[]
   isRefreshing: boolean
   selectedId: string
@@ -56,6 +58,7 @@ export function WorkspaceSidebar({
   collapsedWorkspacePaths,
   compactingSessionIds,
   completedSessionIds,
+  followedSessionPath,
   groups,
   isRefreshing,
   selectedId,
@@ -294,7 +297,8 @@ export function WorkspaceSidebar({
 
   const selectedSessionPath = sessions.find((session) => session.id === selectedId)?.sessionPath
   // The row being opened counts as selected: opening a delegated session must not fold its group.
-  const revealedSessionPath = selectedSessionPath ?? (openingSessionPath || undefined)
+  const revealedSessionPath = followedSessionPath || selectedSessionPath
+    || (openingSessionPath || undefined)
 
   function renderSessionRow(
     recentSession: WorkspaceSessionNode,
@@ -309,7 +313,12 @@ export function WorkspaceSidebar({
       compactingSessionIds,
       completedSessionIds,
     )
-    const sessionLabel = openingSessionPath === recentSession.sessionPath
+    // Following a session file marks its row instead of the live session it is nested under.
+    const selected = followedSessionPath
+      ? followedSessionPath === recentSession.sessionPath
+      : activeSession?.id === selectedId
+    // Following a nested row resolves immediately, so it never reports itself as opening.
+    const sessionLabel = openingSessionPath === recentSession.sessionPath && !isSubSession
       ? 'Opening…'
       : recentSession.name
     const actionTarget: SessionActionTarget = {
@@ -338,13 +347,13 @@ export function WorkspaceSidebar({
             <button
               aria-haspopup='menu'
               className={`session-item${isSubSession ? ' sub-session' : ''}${
-                activeSession?.id === selectedId ? ' selected' : ''
+                selected ? ' selected' : ''
               }${indicator ? ` ${indicator}` : ''}`}
               disabled={openingSessionPath === recentSession.sessionPath}
               onContextMenu={(event) => openContextMenu(actionTarget, event)}
               onKeyDown={(event) => openContextMenuFromKeyboard(actionTarget, event)}
               onClick={() => openRow(recentSession)}
-              ref={activeSession?.id === selectedId ? selectedSessionRef : undefined}
+              ref={selected ? selectedSessionRef : undefined}
               type='button'
             >
               {indicator && <SessionStatusIndicator status={indicator} />}

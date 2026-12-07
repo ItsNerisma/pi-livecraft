@@ -13,7 +13,7 @@ export const MessageCard = memo(
     { message, onError, onFork, streaming = false }: {
       message: JsonObject
       onError: (cause: unknown) => void
-      onFork: (entryId: string) => Promise<boolean>
+      onFork?: (entryId: string) => Promise<boolean>
       streaming?: boolean
     },
   ) {
@@ -35,7 +35,7 @@ const DefaultMessageCard = memo(
     { message, onError, onFork, streaming }: {
       message: JsonObject
       onError: (cause: unknown) => void
-      onFork: (entryId: string) => Promise<boolean>
+      onFork?: (entryId: string) => Promise<boolean>
       streaming: boolean
     },
   ) {
@@ -50,7 +50,9 @@ const DefaultMessageCard = memo(
       <article className={`message ${role}`}>
         {(text || forkEntryId) && (
           <div className='conversation-actions message-actions'>
-            {forkEntryId && <ForkButton entryId={forkEntryId} onError={onError} onFork={onFork} />}
+            {forkEntryId && onFork && (
+              <ForkButton entryId={forkEntryId} onError={onError} onFork={onFork} />
+            )}
             {text && <CopyButton label='Copy message' onError={onError} value={text} />}
           </div>
         )}

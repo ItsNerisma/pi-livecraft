@@ -34,6 +34,10 @@ Conversation views are simplified (messages only), semi-detailed (tool headers o
 
 The thread mounts recent history first and leaves older messages unmounted until the reader scrolls up near the top or jumps to an older target. Scrolling prepends one bounded batch without moving the messages already in view. A jump mounts the range from its target forward; the rail and session analysis still cover the full history.
 
+## Read-only follow view
+
+`SessionTranscriptPane.tsx` shows a delegated session without starting Pi. A delegated session is written by the process that started it, so opening a second client on the same file would share it; `useSessionTranscript.ts` instead polls `GET /api/sessions/transcript` every second while the pane is visible. The backend replays the JSONL like Pi does — `activeSessionMessages` with the leaf recorded by the file, ignoring a half-written trailing record — and caches the result until the append-only file changes size or modification time. The pane feeds those messages to the same `Conversation` renderer with no live stream, executions, steering, or fork actions; the banner reports the last write and offers an explicit `Open session` action that starts Pi for real.
+
 ## User message rail
 
 `UserMessageRail.tsx` renders marks in the thread gutter, one per user prompt. Hovering previews the prompt text and its send time through the shared `Tooltip`; clicking scrolls the thread back to that message and highlights it.

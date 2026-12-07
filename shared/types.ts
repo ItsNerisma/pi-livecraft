@@ -210,6 +210,12 @@ export interface ConversationMessage extends JsonObject {
   forkEntryId?: string
 }
 
+export interface SessionTranscript {
+  sessionPath: string
+  updatedAt: number
+  messages: ConversationMessage[]
+}
+
 export interface SessionSnapshot {
   state: JsonObject | null
   messages: ConversationMessage[]

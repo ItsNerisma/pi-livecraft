@@ -13,6 +13,7 @@ import type {
   RecentSession,
   SessionSnapshot,
   SessionSummary,
+  SessionTranscript,
   TodoItem,
   WorkspaceFile,
 } from '../shared/types.ts'
@@ -75,6 +76,18 @@ export async function restartManager(): Promise<void> {
 /** Lists resumable sessions from every workspace; each result carries its own `cwd`. */
 export async function listRecentSessions(): Promise<RecentSession[]> {
   return request<RecentSession[]>('/api/sessions/recent')
+}
+
+/**
+ * Reads a session file as a conversation without starting Pi.
+ *
+ * Used to follow a delegated session that another process is still writing,
+ * where opening it would attach a second client to the same file.
+ */
+export async function getSessionTranscript(sessionPath: string): Promise<SessionTranscript> {
+  return request<SessionTranscript>(
+    `/api/sessions/transcript?path=${encodeURIComponent(sessionPath)}`,
+  )
 }
 
 export async function listDirectories(path: string): Promise<DirectoryListing> {

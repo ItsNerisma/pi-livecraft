@@ -86,7 +86,7 @@ export function Conversation(
     toolExecutions: ToolExecution[]
     workingDirectory: string
     onError: (cause: unknown) => void
-    onFork: (entryId: string) => Promise<boolean>
+    onFork?: (entryId: string) => Promise<boolean>
   },
 ) {
   const showToolCalls = conversationView !== 'simple'

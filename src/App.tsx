@@ -28,6 +28,7 @@ import type {
   JsonObject,
   ManagerRuntimeStatus,
   QuotaSnapshot,
+  RecentSession,
   SessionSummary,
 } from '../shared/types.ts'
 import { isObject } from '../shared/is-object.ts'
@@ -50,6 +51,7 @@ import {
 import { ToastStack, type Toast } from './features/notifications/ToastStack.tsx'
 import { sessionActivity, type PiConnection } from './features/conversation/activity.ts'
 import { Conversation } from './features/conversation/Conversation.tsx'
+import { SessionTranscriptPane } from './features/conversation/SessionTranscriptPane.tsx'
 import { useConversationRuntime } from './features/conversation/useConversationRuntime.ts'
 import { AskUserQuestionDialog, ExtensionDialog } from './features/dialogs/Dialogs.tsx'
 import {
@@ -213,6 +215,8 @@ function App() {
   const [conversationNavigation, setConversationNavigation] = useState<
     { id: number; target: SessionAnalysisTarget }
   >()
+  /** Delegated session followed from its file instead of an opened Pi session. */
+  const [followedSession, setFollowedSession] = useState<RecentSession | null>(null)
   const [shortcuts, setShortcuts] = useState(() => readShortcuts())
   const [terminalCommand, setTerminalCommand] = useState(() => readTerminalCommand())
   const [dictation, setDictation] = useState(() => readDictationPreferences())
@@ -397,6 +401,35 @@ function App() {
     onWorkspaceSelected: handleWorkspaceSelected,
   })
   selectedIdRef.current = selectedId
+
+  /**
+   * Opens a sidebar row, except a delegated session.
+   *
+   * A delegated session is written by the process that started the delegation,
+   * so opening it would attach a second Pi client to a live file. It is followed
+   * read-only until the user asks to open it from the banner.
+   */
+  const handleOpenSessionRow = useCallback(
+    async (row: RecentSession): Promise<void> => {
+      const live = sessions.some((session) =>
+        session.sessionPath === row.sessionPath && session.status !== 'exited'
+      )
+      if (live || !row.parentSessionPath) {
+        setFollowedSession(null)
+        await openSessionRow(row)
+        return
+      }
+      setFollowedSession(row)
+    },
+    [openSessionRow, sessions],
+  )
+  const handleOpenFollowedSession = useCallback((row: RecentSession): void => {
+    setFollowedSession(null)
+    void openSessionRow(row).catch((cause) => showToast('error', messageOf(cause)))
+  }, [openSessionRow, showToast])
+
+  // Selecting a session any other way leaves the followed file.
+  useEffect(() => setFollowedSession(null), [selectedId])
 
   // Browser tab attention
   /** Whether the session on screen settled while nobody was watching the tab. */
@@ -872,7 +905,8 @@ function App() {
     [groups, workspacePath],
   )
   const selectedRowIndex = activeWorkspaceRows.findIndex((row) =>
-    row.id === selectedId || row.sessionPath === selectedSession?.sessionPath
+    row.id === selectedId
+    || row.sessionPath === (followedSession?.sessionPath ?? selectedSession?.sessionPath)
   )
 
   /** Moves the selection inside the active workspace section. */
@@ -880,8 +914,8 @@ function App() {
     const index = selectedRowIndex === -1 && offset > 0 ? -1 : selectedRowIndex
     const target = activeWorkspaceRows[index + offset]
     if (!target) return
-    void openSessionRow(target).catch((cause) => showToast('error', messageOf(cause)))
-  }, [activeWorkspaceRows, openSessionRow, selectedRowIndex, showToast])
+    void handleOpenSessionRow(target).catch((cause) => showToast('error', messageOf(cause)))
+  }, [activeWorkspaceRows, handleOpenSessionRow, selectedRowIndex, showToast])
   const sessionIsLoading = Boolean(selectedSessionId && snapshotSessionId !== selectedSessionId)
 
   // Manages loading overlay fade-in / fade-out around snapshot refresh.
@@ -1311,6 +1345,7 @@ function App() {
         collapsedWorkspacePaths={collapsedWorkspacePaths}
         compactingSessionIds={compactingSessionIds}
         completedSessionIds={completedSessionIds}
+        followedSessionPath={followedSession?.sessionPath ?? ''}
         groups={groups}
         isRefreshing={isRefreshingSessions}
         sessions={sessions}
@@ -1319,7 +1354,7 @@ function App() {
         onCloseSession={closeManagedSession}
         onCreateInWorkspace={(path) => createSessionInWorkspace(path).then(() => undefined)}
         onNewSession={() => setNewSessionDialogOpen(true)}
-        onOpenSession={openSessionRow}
+        onOpenSession={handleOpenSessionRow}
         onReloadSession={handleReloadSession}
         onError={(cause) => showToast('error', messageOf(cause))}
         onOpenSettings={() => setSettingsOpen(true)}
@@ -1338,7 +1373,22 @@ function App() {
           onError={(cause) => showToast('error', messageOf(cause))}
           onRestart={restartManager}
         />
-        {selectedSession
+        {followedSession
+          ? (
+            <>
+              <SessionTranscriptPane
+                conversationView={conversationView}
+                key={followedSession.sessionPath}
+                repositoryRoot={gitSnapshot?.root}
+                row={followedSession}
+                workingDirectory={followedSession.cwd}
+                onError={handleConversationError}
+                onOpen={handleOpenFollowedSession}
+              />
+              <ToastStack onDismiss={dismissToast} standalone toasts={visibleToasts} />
+            </>
+          )
+          : selectedSession
           ? (
             <>
               {(snapshotSessionId === selectedSession.id || loadingPhase === 'exiting') && (
