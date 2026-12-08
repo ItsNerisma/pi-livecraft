@@ -113,6 +113,19 @@ export function formatToolCallTooltip(
   }`
 }
 
+/** Returns the noun matching a line count. */
+export function lineLabel(count: number): string {
+  return count === 1 ? 'line' : 'lines'
+}
+
+/** Counts the lines a reader sees, so a trailing newline never adds an empty one. */
+export function toolLineCount(text: string): number {
+  if (text === '') return 0
+  let count = text.endsWith('\n') ? 0 : 1
+  for (let at = text.indexOf('\n'); at !== -1; at = text.indexOf('\n', at + 1)) count += 1
+  return count
+}
+
 /** Limits output to its first lines while reserving an indicator for the remaining content. */
 export function toolTextPreview(
   text: string,

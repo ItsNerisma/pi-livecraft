@@ -8,11 +8,13 @@ import { OpenFileButton } from './OpenFileButton.tsx'
 import {
   formatToolCallTooltip,
   formatToolData,
+  lineLabel,
   provisionalToolName,
   readContentDisplay,
   toolCallPresentation,
   toolDataLength,
   toolFilePath,
+  toolLineCount,
   toolTextPreview,
   toolWriteContent,
 } from './tool-presentation.ts'
@@ -104,8 +106,9 @@ export const ToolCallCard = memo(function ToolCallCard({
   const partialOutput = !hasResult && partialResultContent !== undefined
     ? toolContentText(partialResultContent)
     : ''
-  const partialOutputLength = partialOutput.length
-  const partialOutputTruncated = partialOutputLength > maxPreviewChars
+  const partialOutputLineCount = toolLineCount(partialOutput)
+  const partialOutputLineLabel = `${partialOutputLineCount} ${lineLabel(partialOutputLineCount)}`
+  const partialOutputTruncated = partialOutput.length > maxPreviewChars
   const partialOutputPreviewText = partialOutputTruncated
     ? `${partialOutput.slice(0, maxPreviewChars)}…`
     : partialOutput
@@ -239,7 +242,7 @@ export const ToolCallCard = memo(function ToolCallCard({
             aria-label={hasResult && !contentError
               ? resolvedSizeLabel
               : partialOutput
-              ? `Output: ${partialOutputLength} characters so far`
+              ? `Output: ${partialOutputLineLabel} so far`
               : undefined}
           >
             {active && presentation.pendingDetail && `${presentation.pendingDetail} · `}
@@ -257,7 +260,7 @@ export const ToolCallCard = memo(function ToolCallCard({
               : streaming
               ? 'Generating…'
               : partialOutput
-              ? <span aria-hidden='true'>↗ {partialOutputLength} car.</span>
+              ? <span aria-hidden='true'>↗ {partialOutputLineLabel}</span>
               : 'In progress…'}
             {active && (
               <span
@@ -335,7 +338,7 @@ export const ToolCallCard = memo(function ToolCallCard({
                   >
                     <pre>{partialOutputPreviewText || 'Waiting for output…'}</pre>
                     {partialOutputTruncated && (
-                      <span>Click to view full output ({partialOutputLength} chars)</span>
+                      <span>Click to view full output ({partialOutputLineLabel})</span>
                     )}
                   </button>
                 )}

@@ -6,6 +6,7 @@ import {
   editDiffDisplayLines,
   fileUrl,
   formatToolCallTooltip,
+  lineLabel,
   parseEditDiff,
   provisionalToolName,
   readContentDisplay,
@@ -13,6 +14,7 @@ import {
   toolDataLength,
   toolEditChanges,
   toolFilePath,
+  toolLineCount,
   toolTextPreview,
   truncateToolText,
 } from '../src/features/conversation/tool-presentation.ts'
@@ -77,6 +79,15 @@ test('previews four lines and reports the remaining output', () => {
     text: 'one\ntwo\nthree\nfour\n',
     remainingLineCount: 0,
   })
+})
+
+test('counts displayed lines and labels them without a trailing empty line', () => {
+  assert.equal(toolLineCount(''), 0)
+  assert.equal(toolLineCount('one'), 1)
+  assert.equal(toolLineCount('one\ntwo'), 2)
+  assert.equal(toolLineCount('one\ntwo\n'), 2)
+  assert.equal(lineLabel(1), 'line')
+  assert.equal(lineLabel(2), 'lines')
 })
 
 test('builds browser file URLs from Linux, Windows, and WSL paths', () => {

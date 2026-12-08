@@ -12,6 +12,7 @@ import { Markdown } from './Markdown.tsx'
 import { csvSourcePreview, parseCsvPreview, type CsvPreview } from './csv-preview.ts'
 import { ToolCallEditDiff } from './ToolCallEditDiff.tsx'
 import {
+  lineLabel,
   parseEditDiff,
   readContentDisplay,
   readStartingLineNumber,
@@ -86,7 +87,7 @@ export function ToolCallPreview({
     || display.kind === 'html' || display.kind === 'svg'
   const remainingLabel = isRenderable
     ? 'View source'
-    : `Click to view ${remainingLineCount} more ${remainingLineCount === 1 ? 'line' : 'lines'}`
+    : `Click to view ${remainingLineCount} more ${lineLabel(remainingLineCount)}`
   const showLabel = remainingLineCount > 0 || isRenderable
   const highlightedCode = display.kind === 'code' && canHighlightFile(content)
   const svgPreview = display.kind === 'svg' && content.trim().length > 0
