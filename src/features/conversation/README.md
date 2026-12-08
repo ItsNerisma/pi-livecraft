@@ -36,7 +36,7 @@ The thread mounts recent history first and leaves older messages unmounted until
 
 ## Read-only follow view
 
-`SessionTranscriptPane.tsx` shows a delegated session without starting Pi. A delegated session is written by the process that started it, so opening a second client on the same file would share it; `useSessionTranscript.ts` instead polls `GET /api/sessions/transcript` every second while the pane is visible. The backend replays the JSONL like Pi does — `activeSessionMessages` with the leaf recorded by the file, ignoring a half-written trailing record — and caches the result until the append-only file changes size or modification time. The pane feeds those messages to the same `Conversation` renderer with no live stream, executions, steering, or fork actions; the banner reports the last write and offers an explicit `Open session` action that starts Pi for real.
+`SessionTranscriptPane.tsx` shows a delegated session without starting Pi. A delegated session is written by the process that started it, so opening a second client on the same file would share it; `useSessionTranscript.ts` instead polls `GET /api/sessions/transcript` while the pane is visible: every 500 ms after the file grew, every 3 s while it is stable, and not at all while the tab is hidden. The backend replays the JSONL like Pi does — `activeSessionMessages` with the leaf recorded by the file, ignoring a half-written trailing record — and caches the result until the append-only file changes size or modification time. The pane feeds those messages to the same `Conversation` renderer with no live stream, executions, steering, or fork actions; the banner reports the last write and offers an explicit `Open session` action that starts Pi for real.
 
 ## User message rail
 
