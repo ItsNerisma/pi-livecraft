@@ -16,6 +16,8 @@ export interface RecentSession {
   name: string
   sessionPath: string
   parentSessionPath?: string
+  /** The newest entry still expects work, which is how a delegated session reports progress. */
+  pendingWork?: boolean
   updatedAt: number
 }
 

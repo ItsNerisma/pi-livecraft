@@ -170,6 +170,7 @@ async function summarizePiSession(
   let hasMessage = false
   let name: string | undefined
   let prompt: string | undefined
+  let lastMessage: unknown
   let lastMessageAt: number | undefined
   for (let index = 1; index < lines.length; index += 1) {
     const value = parseLine(lines[index])
@@ -180,6 +181,7 @@ async function summarizePiSession(
     }
     if (value.type !== 'message') continue
     hasMessage = true
+    lastMessage = value.message
     if (typeof value.timestamp === 'string') {
       const timestamp = Date.parse(value.timestamp)
       if (!Number.isNaN(timestamp) && (lastMessageAt === undefined || timestamp > lastMessageAt))
@@ -198,8 +200,23 @@ async function summarizePiSession(
     name: name || prompt || 'New session',
     sessionPath: canonicalPath,
     ...(header.parentSession ? { parentSessionPath: header.parentSession } : {}),
+    pendingWork: hasPendingWork(lastMessage),
     updatedAt: lastMessageAt ?? (Number.isNaN(createdAt) ? stats.mtimeMs : createdAt),
   }
+}
+
+/**
+ * Whether the newest entry still expects work.
+ *
+ * A delegated session has no managed process describing its state, so its file is the only
+ * status: a prompt without an answer, a tool result without a reply, or an assistant message
+ * whose tool calls have no result yet all mean the run is still going.
+ */
+function hasPendingWork(message: unknown): boolean {
+  if (!isObject(message)) return false
+  if (message.role === 'user' || message.role === 'toolResult') return true
+  if (message.role !== 'assistant' || !Array.isArray(message.content)) return false
+  return message.content.some((block) => isObject(block) && block.type === 'toolCall')
 }
 
 /** Reads and resolves the small JSONL header needed to group session files by workspace. */

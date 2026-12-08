@@ -267,3 +267,53 @@ async function writeSession(
       .join('\n'),
   )
 }
+
+test('reports pending work from the newest session entry', async () => {
+  const { directory, workspace } = await fixture()
+  const header = (id: string): string =>
+    JSON.stringify({
+      type: 'session',
+      version: 3,
+      id,
+      timestamp: '2026-07-19T10:00:00.000Z',
+      cwd: workspace,
+    })
+  const entry = (id: string, message: unknown): string =>
+    JSON.stringify({
+      type: 'message',
+      id,
+      parentId: null,
+      timestamp: '2026-07-19T10:00:01.000Z',
+      message,
+    })
+  const files: Record<string, unknown[]> = {
+    answered: [
+      { role: 'user', content: 'question' },
+      { role: 'assistant', content: [{ type: 'text', text: 'answer' }] },
+    ],
+    awaiting: [{ role: 'user', content: 'question' }],
+    tooling: [{ role: 'assistant', content: [{ type: 'toolCall', id: 'call' }] }],
+    result: [{ role: 'toolResult', toolCallId: 'call', content: 'output' }],
+  }
+
+  await Promise.all(
+    Object.entries(files).map(([name, messages]) =>
+      writeFile(
+        join(directory, `${name}.jsonl`),
+        [header(name), ...messages.map((message, index) => entry(String(index), message))].join(
+          '\n',
+        ),
+      )
+    ),
+  )
+
+  const recent = await listRecentPiSessions(directory)
+  const pending = Object.fromEntries(
+    recent.map((session) => [session.id, session.pendingWork]),
+  )
+
+  assert.equal(pending.answered, false)
+  assert.equal(pending.awaiting, true)
+  assert.equal(pending.tooling, true)
+  assert.equal(pending.result, true)
+})

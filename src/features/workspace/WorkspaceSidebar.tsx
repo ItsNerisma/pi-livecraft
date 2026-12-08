@@ -9,7 +9,7 @@ import {
 } from 'react'
 import { Tooltip } from '../../components/Tooltip.tsx'
 import type { RecentSession, SessionSummary } from '../../../shared/types.ts'
-import { sessionIndicator } from './session-indicator.ts'
+import { delegatedSessionIndicator, sessionIndicator } from './session-indicator.ts'
 import { SessionStatusIndicator } from './SessionStatusIndicator.tsx'
 import type { SessionActionTarget } from './sidebar-sessions.ts'
 import { SessionRenameDialog } from './SessionRenameDialog.tsx'
@@ -312,7 +312,7 @@ export function WorkspaceSidebar({
       selectedId,
       compactingSessionIds,
       completedSessionIds,
-    )
+    ) ?? delegatedSessionIndicator(recentSession)
     // Following a session file marks its row instead of the live session it is nested under.
     const selected = followedSessionPath
       ? followedSessionPath === recentSession.sessionPath

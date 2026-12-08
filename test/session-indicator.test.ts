@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { SessionSummary } from '../shared/types.ts'
 import {
+  delegatedSessionIndicator,
   hasUnseenCompletion,
   sessionIndicator,
 } from '../src/features/workspace/session-indicator.ts'
@@ -121,4 +122,24 @@ test('never reports an unseen completion for the session on screen', () => {
   // A marker that no listed session answers cannot badge the tab.
   assert.equal(hasUnseenCompletion([session], '', new Set(['gone'])), false)
   assert.equal(hasUnseenCompletion([], '', new Set([session.id])), false)
+})
+
+test('reports a delegated session as working from its file until its newest entry settles', () => {
+  const now = Date.parse('2026-07-19T12:00:00.000Z')
+  const delegated = {
+    id: 'child',
+    cwd: '/workspace',
+    name: 'Delegated session',
+    sessionPath: '/sessions/child.jsonl',
+    parentSessionPath: '/sessions/parent.jsonl',
+    updatedAt: now - 5_000,
+  }
+
+  assert.equal(delegatedSessionIndicator({ ...delegated, parentSessionPath: undefined }, now), null)
+  assert.equal(delegatedSessionIndicator(delegated, now), null)
+  assert.equal(delegatedSessionIndicator({ ...delegated, pendingWork: true }, now), 'working')
+  assert.equal(
+    delegatedSessionIndicator({ ...delegated, pendingWork: true }, now + 31 * 60_000),
+    null,
+  )
 })
