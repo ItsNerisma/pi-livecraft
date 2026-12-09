@@ -165,6 +165,7 @@ export const Markdown = memo(function Markdown(
       copyablePre={copyablePre}
       onError={onError}
       renderFrontmatter={renderFrontmatter}
+      streaming={streaming}
     >
       {streaming ? throttledChildren : children}
     </MarkdownBody>
@@ -177,11 +178,13 @@ const MarkdownBody = memo(function MarkdownBody(
     copyablePre,
     onError,
     renderFrontmatter,
+    streaming,
   }: {
     children: string
     copyablePre: boolean
     onError?: (cause: unknown) => void
     renderFrontmatter: boolean
+    streaming: boolean
   },
 ) {
   const frontmatter = renderFrontmatter ? parseMarkdownFrontmatter(children) : null
@@ -217,7 +220,11 @@ const MarkdownBody = memo(function MarkdownBody(
             <MarkdownCode className={className}>{code}</MarkdownCode>
           ),
           pre: ({ children: code, node }) => {
-            const source = readMermaidSource(node as MarkdownNode | undefined)
+            // A streamed fence is still being written: every intermediate source is invalid, so it
+            // stays plain code until the message is complete.
+            const source = streaming
+              ? null
+              : readMermaidSource(node as MarkdownNode | undefined)
             if (!source) return codeBlock(code)
             const plain = <CopyablePre onError={onError}>{code}</CopyablePre>
             return (

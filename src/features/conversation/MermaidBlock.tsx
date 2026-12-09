@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import type { MermaidConfig } from 'mermaid'
 import { Tooltip } from '../../components/Tooltip.tsx'
 import { CodeBlockActions } from './CodeBlock.tsx'
 
@@ -14,14 +15,59 @@ let renderCount = 0
 const MAX_ZOOM_STEP = 8
 const ZOOM_STEP = 0.25
 
+/**
+ * Mermaid sizes a diagram to its natural width only when that diagram family disables
+ * `useMaxWidth`, and the flag lives in the family's own config rather than in the shared one. Left
+ * at its default, the SVG takes Mermaid's 300px fallback width: wide drawings are squashed and the
+ * zoom steps have nothing to scale. The list covers every family of the installed schema.
+ */
+const diagramFamilies = [
+  'agentflow',
+  'architecture',
+  'block',
+  'c4',
+  'class',
+  'cynefin',
+  'er',
+  'eventmodeling',
+  'flowchart',
+  'gantt',
+  'gitGraph',
+  'ishikawa',
+  'journey',
+  'kanban',
+  'mindmap',
+  'packet',
+  'pie',
+  'quadrantChart',
+  'radar',
+  'requirement',
+  'sankey',
+  'sequence',
+  'state',
+  'swimlane',
+  'timeline',
+  'treeView',
+  'usecase',
+  'venn',
+  'xyChart',
+] as const
+
+const naturalSizeConfig: MermaidConfig = Object.fromEntries(
+  diagramFamilies.map((family) => [family, { useMaxWidth: false }]),
+)
+
 function loadMermaid() {
   mermaidPromise ??= import('mermaid').then(({ default: mermaid }) => {
     mermaid.initialize({
       startOnLoad: false,
       securityLevel: 'strict',
+      // Mermaid otherwise paints its own error diagram into the page when a source is rejected.
+      suppressErrorRendering: true,
       theme: 'base',
       look: 'classic',
       themeVariables: { fontFamily: 'inherit', fontSize: '13px' },
+      ...naturalSizeConfig,
       flowchart: {
         diagramPadding: 4,
         nodeSpacing: 28,
