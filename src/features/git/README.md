@@ -7,6 +7,7 @@ The Git widget keeps the state of the current repository beside the conversation
 - the current branch and whether the working tree is clean;
 - added, modified, deleted, and renamed files, with line counts when Git provides them;
 - line-numbered, syntax-colored textual diffs for added and modified working-tree and unpushed-commit files, expandable inline beneath each file row, with collapsed counts for unchanged lines between hunks and word-level highlights on one-line replacements;
+- the expanded file row pinned at the top of the scrolling panel for as long as its own diff is on screen, so it can be collapsed without scrolling back to it;
 - commits no remote reference contains, including their subject and changed files, so a branch that was never pushed still lists its own commits;
 - action errors without closing the panel or losing the current selection.
 

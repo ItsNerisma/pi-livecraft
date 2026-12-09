@@ -24,15 +24,27 @@
 }
 .git-file-item {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  font: 11px ui-monospace, monospace;
+}
+/* Sticky row: keeps the toggle reachable while its own diff scrolls underneath. */
+.git-file-head {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  display: grid;
   grid-template-columns: 18px minmax(0, 1fr) auto 27px;
   align-items: center;
   gap: 7px;
   min-height: 31px;
-  padding: 4px 6px;
   border-radius: 6px;
-  font: 11px ui-monospace, monospace;
+  padding: 4px 6px;
 }
-.git-file-item:hover {
+.git-file-item.expanded > .git-file-head {
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.git-file-item > .git-file-head:hover {
   background: color-mix(in srgb, var(--surface) 50%, var(--canvas));
 }
 .git-file-button {
@@ -80,7 +92,7 @@
   color: var(--muted);
   font-size: 16px;
 }
-.git-file-item:hover .git-file-discard {
+.git-file-head:hover .git-file-discard {
   color: var(--ink);
 }
 .git-file-discard:hover:not(:disabled) {
@@ -150,8 +162,7 @@
 .git-inline-diff {
   grid-column: 1 / -1;
   min-width: 0;
-  margin: 4px -6px -4px;
-  border-top: 1px solid var(--line);
+  margin: 4px 0 0;
 }
 .git-inline-diff .git-empty {
   padding: 6px 0;
@@ -391,7 +402,7 @@
 .git-commit-files {
   padding: 0 0 7px;
 }
-.git-commit-files .git-file-item {
+.git-commit-files .git-file-head {
   grid-template-columns: 18px minmax(0, 1fr) auto;
 }
 .git-commit-files .git-file-button {

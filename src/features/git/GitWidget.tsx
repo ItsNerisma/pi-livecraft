@@ -372,32 +372,35 @@ function GitFileDisclosure(
   }
 
   return (
-    <li className='git-file-item'>
-      {selectable
-        ? (
-          <button
-            aria-expanded={expanded}
-            className='git-file-button'
-            onClick={() => void toggle()}
-            type='button'
-          >
-            <GitFileRow file={file} />
-          </button>
-        )
-        : <GitFileRow file={file} />}
-      {onDiscard && (
-        <Tooltip label={`Discard changes to ${file.path}`}>
-          <button
-            aria-label={`Discard changes to ${file.path}`}
-            className='git-file-discard'
-            disabled={busy}
-            onClick={onDiscard}
-            type='button'
-          >
-            ↶
-          </button>
-        </Tooltip>
-      )}
+    <li className={`git-file-item${expanded ? ' expanded' : ''}`}>
+      {/* Sticky row: the header stays reachable at the top of the sidebar while its diff scrolls. */}
+      <div className='git-file-head'>
+        {selectable
+          ? (
+            <button
+              aria-expanded={expanded}
+              className='git-file-button'
+              onClick={() => void toggle()}
+              type='button'
+            >
+              <GitFileRow file={file} />
+            </button>
+          )
+          : <GitFileRow file={file} />}
+        {onDiscard && (
+          <Tooltip label={`Discard changes to ${file.path}`}>
+            <button
+              aria-label={`Discard changes to ${file.path}`}
+              className='git-file-discard'
+              disabled={busy}
+              onClick={onDiscard}
+              type='button'
+            >
+              ↶
+            </button>
+          </Tooltip>
+        )}
+      </div>
       {expanded && (
         <div className='git-inline-diff'>
           {loading

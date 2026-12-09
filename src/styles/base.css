@@ -398,7 +398,7 @@ button:disabled, select:disabled {
   .git-back:hover {
     background: color-mix(in srgb, var(--surface) 70%, var(--canvas));
   }
-  .git-file-item:hover {
+  .git-file-item > .git-file-head:hover {
     background: var(--surface-raised);
   }
   .git-diff-line > span,
