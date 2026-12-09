@@ -212,9 +212,18 @@ export interface ConversationMessage extends JsonObject {
   forkEntryId?: string
 }
 
+/** Model, thinking level, and agent a session ran with, as recorded in its file. */
+export interface SessionTranscriptMeta {
+  agent?: string
+  provider?: string
+  model?: string
+  thinkingLevel?: string
+}
+
 export interface SessionTranscript {
   sessionPath: string
   updatedAt: number
+  meta: SessionTranscriptMeta
   messages: ConversationMessage[]
 }
 

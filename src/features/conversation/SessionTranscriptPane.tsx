@@ -35,9 +35,23 @@ export function SessionTranscriptPane(
   }: SessionTranscriptPaneProps,
 ) {
   const { transcript, error, active } = useSessionTranscript(row.sessionPath)
+  const meta = transcript?.meta
+  const model = meta?.provider && meta.model
+    ? `${meta.provider}/${meta.model}`
+    : meta?.model
   const updated = transcript
     ? new Date(transcript.updatedAt).toLocaleTimeString('en-US')
     : undefined
+  // Ordered by usefulness: what ran, then how to read it, then how fresh it is.
+  const details = [
+    meta?.agent,
+    model,
+    meta?.thinkingLevel ? `thinking ${meta.thinkingLevel}` : undefined,
+    'Sub-session · read-only',
+    updated ? `updated ${updated}` : undefined,
+  ]
+    .filter((part): part is string => Boolean(part))
+    .join(' · ')
 
   return (
     <section
@@ -51,10 +65,7 @@ export function SessionTranscriptPane(
         />
         <div className='session-transcript-copy'>
           <strong>{row.name}</strong>
-          <small>
-            Sub-session · read-only
-            {updated ? ` · updated ${updated}` : ''}
-          </small>
+          <small title={details}>{details}</small>
         </div>
         <Tooltip
           hint='Starts Pi on this file. A running delegation keeps writing to it.'
