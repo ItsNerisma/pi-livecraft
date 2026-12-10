@@ -47,7 +47,7 @@
 .analysis-context progress {
   display: block;
   width: calc(100% - 28px);
-  height: 6px;
+  height: 8px;
   margin: 0 14px;
   overflow: hidden;
   border: 0;
@@ -433,10 +433,10 @@
 }
 .tool-usage-bar {
   display: block;
-  height: 4px;
+  height: 6px;
   margin-top: 6px;
   overflow: hidden;
-  border-radius: 2px;
+  border-radius: 3px;
   background: var(--line);
 }
 .tool-usage-bar i {

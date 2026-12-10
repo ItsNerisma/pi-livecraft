@@ -332,7 +332,7 @@
 }
 .composer-stats progress {
   width: 48px;
-  height: 4px;
+  height: 8px;
   overflow: hidden;
   border: 0;
   border-radius: 999px;
