@@ -5,7 +5,12 @@ import { CopyButton } from './CopyButton.tsx'
 import { ForkButton } from './ForkButton.tsx'
 import { Markdown } from './Markdown.tsx'
 import { hasVisibleContent, messageText, reasoningTextForDisplay } from './message-display.ts'
-import { formatTokens, formatTurnCost, type MessageUsage } from './message-usage.ts'
+import {
+  formatClockTime,
+  formatTokens,
+  formatTurnCost,
+  type MessageUsage,
+} from './message-usage.ts'
 
 /** Renders a visible protocol message with the default or custom presentation. */
 export const MessageCard = memo(
@@ -86,7 +91,15 @@ function DefaultCustomMessage({ message }: { message: JsonObject & { customType?
 }
 
 /** Displays counters billed by Pi for a completed assistant response. */
-export function TurnUsage({ turnNumber, usage }: { turnNumber?: number; usage: MessageUsage }) {
+export function TurnUsage(
+  { timestamp, turnNumber, usage }: {
+    timestamp?: number
+    turnNumber?: number
+    usage: MessageUsage
+  },
+) {
+  const time = timestamp === undefined ? null : new Date(timestamp)
+  const clockTime = time && formatClockTime(time)
   return (
     <dl className='turn-usage'>
       {turnNumber !== undefined && (
@@ -111,6 +124,14 @@ export function TurnUsage({ turnNumber, usage }: { turnNumber?: number; usage: M
         <dt>Output</dt>
         <dd>{formatTokens(usage.output)}</dd>
       </div>
+      {time && clockTime && (
+        <div>
+          <dt>Time</dt>
+          <dd>
+            <time dateTime={time.toISOString()}>{clockTime}</time>
+          </dd>
+        </div>
+      )}
     </dl>
   )
 }

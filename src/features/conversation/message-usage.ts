@@ -58,6 +58,13 @@ export function turnUsageByMessage(
   }))
 }
 
+/** Formats a date as a local 24-hour clock time (hh:mm:ss). */
+export function formatClockTime(date: Date): string | null {
+  if (Number.isNaN(date.getTime())) return null
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+}
+
 /** Formats an observed millisecond duration for display. */
 export function formatDuration(value: number): string {
   if (value < 1000) return `${Math.round(value)} ms`

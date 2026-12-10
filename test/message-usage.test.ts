@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  formatClockTime,
   formatTurnCost,
   messageUsage,
   turnUsageByMessage,
@@ -125,4 +126,10 @@ test('returns all usages when resolvedCallIds is not provided', () => {
   // Without gating the usage still appears (session-analysis path).
   assert.equal(turnUsageByMessage(messages).size, 1)
   assert.equal(turnUsageByMessage(messages, undefined).size, 1)
+})
+
+test('formats a turn timestamp as a 24-hour clock time with seconds', () => {
+  assert.equal(formatClockTime(new Date(2026, 0, 2, 9, 5, 7)), '09:05:07')
+  assert.equal(formatClockTime(new Date(2026, 0, 2, 23, 59, 59)), '23:59:59')
+  assert.equal(formatClockTime(new Date(Number.NaN)), null)
 })
