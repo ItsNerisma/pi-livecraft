@@ -31,7 +31,7 @@
   --accent-hover: color-mix(in srgb, var(--accent) 78%, var(--ink));
   --accent-soft: color-mix(in srgb, var(--accent) 12%, var(--surface));
   /* Scrollbar thumb, shared by the pseudo-elements and the standard API. */
-  --scrollbar-thumb: color-mix(in srgb, var(--accent) 55%, var(--surface));
+  --scrollbar-thumb: color-mix(in srgb, var(--accent) 50%, var(--surface));
 
   /* ── Derived secondary ── */
   --secondary-soft: color-mix(in srgb, var(--secondary) 10%, var(--surface));
@@ -96,7 +96,9 @@
   background: transparent;
 }
 *::-webkit-scrollbar-thumb {
-  border: 2px solid transparent;
+  /* Firefox paints a 6px thumb inside its 12px gutter; match that painted weight
+     while keeping the full gutter as the grab area. */
+  border: 3px solid transparent;
   border-radius: 999px;
   background: var(--scrollbar-thumb) content-box;
 }
