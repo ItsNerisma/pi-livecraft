@@ -84,8 +84,8 @@
 }
 .quota-bar {
   overflow: hidden;
-  height: 8px;
-  border-radius: 4px;
+  height: 6px;
+  border-radius: 3px;
   background: var(--line);
 }
 .quota-bar span {
