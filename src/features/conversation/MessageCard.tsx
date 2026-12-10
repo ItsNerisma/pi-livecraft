@@ -7,6 +7,7 @@ import { Markdown } from './Markdown.tsx'
 import { hasVisibleContent, messageText, reasoningTextForDisplay } from './message-display.ts'
 import {
   formatClockTime,
+  formatDuration,
   formatTokens,
   formatTurnCost,
   type MessageUsage,
@@ -92,7 +93,8 @@ function DefaultCustomMessage({ message }: { message: JsonObject & { customType?
 
 /** Displays counters billed by Pi for a completed assistant response. */
 export function TurnUsage(
-  { timestamp, turnNumber, usage }: {
+  { durationMs, timestamp, turnNumber, usage }: {
+    durationMs?: number
     timestamp?: number
     turnNumber?: number
     usage: MessageUsage
@@ -124,6 +126,12 @@ export function TurnUsage(
         <dt>Output</dt>
         <dd>{formatTokens(usage.output)}</dd>
       </div>
+      {durationMs !== undefined && (
+        <div>
+          <dt>Duration</dt>
+          <dd>{formatDuration(durationMs)}</dd>
+        </div>
+      )}
       {time && clockTime && (
         <div>
           <dt>Time</dt>

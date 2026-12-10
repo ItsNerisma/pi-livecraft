@@ -511,6 +511,9 @@ export function Conversation(
                   )}
                   {usage && (
                     <TurnUsage
+                      durationMs={typeof message.durationMs === 'number'
+                        ? message.durationMs
+                        : undefined}
                       timestamp={typeof message.timestamp === 'number'
                         ? message.timestamp
                         : undefined}

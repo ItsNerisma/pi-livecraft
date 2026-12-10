@@ -18,7 +18,7 @@ Presentation follows the same ownership boundaries:
 
 - `Conversation.tsx` assembles the thread and owns scrolling and navigation, including completed plan panels immediately after their final `update_plan` call;
 - `UserMessageRail.tsx` renders the gutter navigator for user prompts;
-- `MessageCard.tsx` renders protocol messages and the turn usage footer, which closes with the response's local `hh:mm:ss` clock time;
+- `MessageCard.tsx` renders protocol messages and the turn usage footer, which closes with the response's duration and local `hh:mm:ss` clock time;
 - `ActivityIndicator.tsx` renders the current Pi activity;
 - `Markdown.tsx` owns Markdown and front matter rendering;
 - `MermaidBlock.tsx` renders fenced Mermaid diagrams;
