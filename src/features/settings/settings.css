@@ -342,7 +342,8 @@
    par défaut ; on la réaffiche (sélecteur plus spécifique que le style
    injecté par Radix). */
 .theme-select-content [data-radix-select-viewport] {
-  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+  scrollbar-width: auto;
 }
 .theme-select-content [data-radix-select-viewport]::-webkit-scrollbar {
   display: block;

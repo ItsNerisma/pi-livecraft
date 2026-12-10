@@ -69,7 +69,8 @@
   padding: 10px 12px;
   border-bottom: 1px solid var(--line);
   background: var(--surface-raised);
-  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+  scrollbar-width: auto;
 }
 .ask-user-question-tabs button {
   display: inline-flex;

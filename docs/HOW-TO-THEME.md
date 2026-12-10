@@ -75,7 +75,7 @@ The following tokens are computed from the 8 source colours and **must not** be 
 ```
 --ink            Headings, body text, primary content
   ├── --muted    Secondary text, timestamps, hints
-  └── --subtle   Tertiary text, scrollbars, placeholder
+  └── --subtle   Tertiary text, placeholder
 ```
 
 ### Accent palette
@@ -84,6 +84,7 @@ The following tokens are computed from the 8 source colours and **must not** be 
 --accent         Buttons, links, user message bubbles, active indicators
   ├── --accent-hover     Hover/active state, darker variant
   ├── --accent-soft      Subtle accent background for hover surfaces
+  ├── --scrollbar-thumb  Scrollbar thumb in every engine
   └── --on-accent        Contrast text on accent backgrounds
 ```
 

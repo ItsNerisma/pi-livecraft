@@ -844,11 +844,13 @@
 /* Radix hides the viewport scrollbar and the content keeps its overflow clipped for
    the rounded corners, so the viewport owns the scrolling: it inherits the content
    max-height and long menus (the model picker lists every authenticated provider's
-   models) stay reachable. */
+   models) stay reachable. Radix's own `scrollbar-width: none` forces the standard
+   API here, so the viewport also needs the thumb colour. */
 .composer-select-content [data-radix-select-viewport] {
   max-height: inherit;
   overflow-y: auto;
-  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+  scrollbar-width: auto;
 }
 .composer-select-content [data-radix-select-viewport]::-webkit-scrollbar {
   display: block;
