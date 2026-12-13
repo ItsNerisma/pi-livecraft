@@ -3,6 +3,7 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { CopyablePre } from './CodeBlock.tsx'
 import { parseMarkdownFrontmatter } from './markdown-frontmatter.ts'
+import { streamingMarkdownBlocks, streamingMarkdownIntervalMs } from './streaming-markdown.ts'
 
 const LazyCodeHighlighter = lazy(() => import('../../components/CodeHighlighter.tsx'))
 const LazyMermaidBlock = lazy(() => import('./MermaidBlock'))
@@ -27,9 +28,6 @@ const highlightedLanguages = new Set([
   'markup',
   'typescript',
 ])
-
-/** Minimum gap between two Markdown paints of the same streamed block. */
-const streamingThrottleMs = 100
 
 /** Minimal shape of the HAST nodes React-Markdown hands to block renderers. */
 interface MarkdownNode {
@@ -134,13 +132,14 @@ export const Markdown = memo(function Markdown(
       setThrottledChildren(children)
       return
     }
-    // A stream paints its first chunk immediately, then holds later chunks until the window ends:
-    // re-parsing the whole block per delta costs more than the 100 ms it saves.
+    // Paint the first chunk immediately, then coalesce deltas within each render window.
     const now = performance.now()
     const elapsed = windowStart.current === undefined
-      ? streamingThrottleMs
+      ? streamingMarkdownIntervalMs
       : now - windowStart.current
-    if (elapsed >= streamingThrottleMs) {
+    if (elapsed >= streamingMarkdownIntervalMs) {
+      if (trailingTimer.current !== undefined) window.clearTimeout(trailingTimer.current)
+      trailingTimer.current = undefined
       windowStart.current = now
       setThrottledChildren(children)
       return
@@ -149,7 +148,7 @@ export const Markdown = memo(function Markdown(
       trailingTimer.current = undefined
       windowStart.current = performance.now()
       setThrottledChildren(latestChildren.current)
-    }, streamingThrottleMs - elapsed)
+    }, streamingMarkdownIntervalMs - elapsed)
   }, [children, streaming])
 
   useEffect(() => () => {
@@ -160,6 +159,13 @@ export const Markdown = memo(function Markdown(
     trailingTimer.current = undefined
   }, [])
 
+  if (streaming && !renderFrontmatter) {
+    return (
+      <StreamingMarkdown copyablePre={copyablePre} onError={onError}>
+        {throttledChildren}
+      </StreamingMarkdown>
+    )
+  }
   return (
     <MarkdownBody
       copyablePre={copyablePre}
@@ -172,16 +178,40 @@ export const Markdown = memo(function Markdown(
   )
 })
 
+const StreamingMarkdown = memo(function StreamingMarkdown(
+  { children, copyablePre, onError }: {
+    children: string
+    copyablePre: boolean
+    onError?: (cause: unknown) => void
+  },
+) {
+  const blocks = streamingMarkdownBlocks(children)
+  return blocks.map((block, index) => (
+    <MarkdownBody
+      key={index}
+      copyablePre={copyablePre}
+      onError={onError}
+      renderFrontmatter={false}
+      streaming
+      deferHighlighting={index === blocks.length - 1}
+    >
+      {block}
+    </MarkdownBody>
+  ))
+})
+
 const MarkdownBody = memo(function MarkdownBody(
   {
     children,
     copyablePre,
+    deferHighlighting = false,
     onError,
     renderFrontmatter,
     streaming,
   }: {
     children: string
     copyablePre: boolean
+    deferHighlighting?: boolean
     onError?: (cause: unknown) => void
     renderFrontmatter: boolean
     streaming: boolean
@@ -216,9 +246,10 @@ const MarkdownBody = memo(function MarkdownBody(
       )}
       <ReactMarkdown
         components={{
-          code: ({ children: code, className }) => (
-            <MarkdownCode className={className}>{code}</MarkdownCode>
-          ),
+          code: ({ children: code, className }) =>
+            deferHighlighting
+              ? <code className={className}>{code}</code>
+              : <MarkdownCode className={className}>{code}</MarkdownCode>,
           pre: ({ children: code, node }) => {
             // A streamed fence is still being written: every intermediate source is invalid, so it
             // stays plain code until the message is complete.

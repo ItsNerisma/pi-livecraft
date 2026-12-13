@@ -5,6 +5,7 @@ import {
   createLiveFlushScheduler,
   liveMessageFlushIntervalMs,
 } from '../src/features/conversation/live-flush-scheduler.ts'
+import { streamingMarkdownIntervalMs } from '../src/features/conversation/streaming-markdown.ts'
 
 test('accepts live events once while leaving unsequenced events untouched', () => {
   assert.equal(advanceEventSequence(4, 5), 5)
@@ -35,14 +36,14 @@ test('coalesces streamed flushes into one trailing timer per interval', () => {
   assert.equal(flushes, 2)
 })
 
-test('supports the 100 ms Markdown cadence independently of the 16 ms live updates', () => {
+test('supports the 33 ms Markdown cadence independently of the 16 ms live updates', () => {
   const { timer, delays, runAll } = fakeTimers()
-  const scheduler = createLiveFlushScheduler(timer, 100)
+  const scheduler = createLiveFlushScheduler(timer, streamingMarkdownIntervalMs)
   let flushes = 0
 
   scheduler.schedule(() => flushes += 1)
   scheduler.schedule(() => flushes += 1)
-  assert.deepEqual(delays(), [100])
+  assert.deepEqual(delays(), [33])
   runAll()
   assert.equal(flushes, 1)
 })

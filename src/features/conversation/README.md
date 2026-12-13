@@ -1,6 +1,6 @@
 # Conversation
 
-`useConversationRuntime` owns state for the selected Pi conversation: snapshots, streamed messages, steering queue reconciliation, activity, tool execution updates, observed durations, event sequences, replay of snapshot `liveEvents`, and the committed plan read from `update_plan` results (see [plan](/src/features/plan/README.md)). It rejects stale snapshot responses and updates streamed assistant state every 16 ms through `live-flush-scheduler.ts`; live assistant answers paint their first Markdown chunk immediately and throttle later updates to about 100 ms. The active thinking block streams as plain text with line breaks. It switches to Markdown when the next content part arrives or the message settles. History Markdown remains eagerly parsed for mounted batches.
+`useConversationRuntime` owns state for the selected Pi conversation: snapshots, streamed messages, steering queue reconciliation, activity, tool execution updates, observed durations, event sequences, replay of snapshot `liveEvents`, and the committed plan read from `update_plan` results (see [plan](/src/features/plan/README.md)). It rejects stale snapshot responses and updates streamed assistant state every 16 ms through `live-flush-scheduler.ts`; live assistant answers paint their first Markdown chunk immediately and throttle later updates to about 33 ms. The active thinking block streams as plain text with line breaks. It switches to Markdown when the next content part arrives or the message settles. History Markdown remains eagerly parsed for mounted batches.
 
 The runtime replays snapshot events without storing the replay buffer in React state. Matched, settled live messages share their payload with history and retain their React keys. Once the snapshot contains both a tool call and its result, the runtime releases the completed live execution, including partial output.
 
@@ -60,7 +60,9 @@ Follow the [step-by-step guide](/docs/HOW-TO-TOOL-PRESENTATION.md) before adding
 
 ## Markdown and diagrams
 
-`Markdown.tsx` renders through React-Markdown with GFM. Fenced blocks are highlighted only for the languages the shared `CodeHighlighter` registers; every other block stays plain text.
+`Markdown.tsx` renders through React-Markdown with GFM. During streaming, `streaming-markdown.ts` separates independent blocks at blank lines so unchanged blocks skip parsing. Lists, indented continuations and fenced code stay together. Documents with reference definitions or ambiguous HTML stay in one piece. The final message always renders as a single document.
+
+Syntax highlighting waits until the block leaves the active tail or the message ends. Fenced blocks are highlighted only for the languages the shared `CodeHighlighter` registers; every other block stays plain text.
 
 A block tagged `mermaid` is replaced by `MermaidBlock.tsx`, which loads Mermaid on first use and renders SVG. A streaming message keeps the fence as plain code and parses it only once the message is complete, so half-written sources never reach Mermaid. Afterwards the plain code block stays visible while the library loads and replaces the diagram whenever Mermaid rejects the source, so a malformed diagram never costs the reader its text; error rendering is suppressed, so a rejected source cannot paint Mermaid's error diagram into the page.
 
