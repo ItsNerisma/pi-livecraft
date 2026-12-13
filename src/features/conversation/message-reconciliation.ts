@@ -147,6 +147,26 @@ export function conversationMessageEntries(
   ]
 }
 
+/** Share settled payloads with the snapshot while preserving live keys and the active stream index. */
+export function shareHistoryMessages(
+  liveMessages: LiveMessage[],
+  entries: ConversationMessageEntry[],
+): LiveMessage[] {
+  if (!liveMessages.length) return liveMessages
+  const byId = new Map(liveMessages.map((live, index) => [live.id, index]))
+  let shared = liveMessages
+  for (const entry of entries) {
+    if (entry.source !== 'history') continue
+    const index = byId.get(entry.key)
+    if (index === undefined) continue
+    const live = liveMessages[index]
+    if (live.streaming || live.message === entry.message) continue
+    if (shared === liveMessages) shared = [...liveMessages]
+    shared[index] = { ...live, message: entry.message }
+  }
+  return shared
+}
+
 /** Returns assistant content before the tool calls belonging to that message. */
 export function assistantTurnParts(message: JsonObject): AssistantTurnPart[] {
   return [

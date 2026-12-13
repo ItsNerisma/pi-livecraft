@@ -36,6 +36,7 @@ import {
 } from '../plan/plan-state.ts'
 import {
   conversationHistoryStart,
+  conversationWindowStart,
   resumesAutoScrollAfterDownwardScroll,
   shouldRevealOlderHistory,
   suspendsAutoScrollAfterUpwardScroll,
@@ -194,12 +195,11 @@ export function Conversation(
     [liveMessages],
   )
   const railAnchors = useMemo(() => userMessageAnchors(messageEntries), [messageEntries])
-  const initialHistoryStart = useMemo(
-    () => conversationHistoryStart(allMessages, allMessages.length),
-    [allMessages],
+  const [readingFrom, setReadingFrom] = useState<number>()
+  const renderedHistoryStart = useMemo(
+    () => conversationWindowStart(allMessages, readingFrom),
+    [allMessages, readingFrom],
   )
-  const [historyStart, setHistoryStart] = useState(initialHistoryStart)
-  const renderedHistoryStart = Math.min(historyStart, initialHistoryStart)
   const renderedMessageEntries = useMemo(
     () =>
       messageEntries.filter((entry) =>
@@ -262,9 +262,9 @@ export function Conversation(
 
   /** Mounts only the missing range needed to reach a navigation target. */
   const navigateTo = useCallback((destination: ThreadNavigation, historyIndex?: number) => {
-    if (historyIndex !== undefined) setHistoryStart((current) => Math.min(current, historyIndex))
+    setReadingFrom(Math.min(renderedHistoryStart, historyIndex ?? renderedHistoryStart))
     setNavigation(destination)
-  }, [])
+  }, [renderedHistoryStart])
 
   const navigateToAnalysis = useEffectEvent((target: SessionAnalysisTarget) => {
     const historyIndex = target.kind === 'tool' ? toolHistoryIndexes.get(target.id) : target.index
@@ -356,7 +356,7 @@ export function Conversation(
       '[data-message-index]',
     )
     if (element) prependAnchorRef.current = { element, top: element.getBoundingClientRect().top }
-    setHistoryStart(conversationHistoryStart(allMessages, renderedHistoryStart))
+    setReadingFrom(conversationHistoryStart(allMessages, renderedHistoryStart))
   }
 
   /** Tracks scrolling without mistaking layout-driven Markdown reflows for user input. */
@@ -383,12 +383,14 @@ export function Conversation(
       )
     ) return
     autoScrollRef.current = true
+    setReadingFrom(undefined)
     setShowScrollToBottom(false)
   }
 
   /** Stops following as soon as deliberate upward movement is observed. */
   function suspendAutoScroll(): void {
     autoScrollRef.current = false
+    setReadingFrom(renderedHistoryStart)
     setShowScrollToBottom(true)
   }
 
@@ -411,6 +413,7 @@ export function Conversation(
   /** Resumes automatic scrolling and returns to the bottom of the conversation. */
   function resumeAutoScroll(): void {
     autoScrollRef.current = true
+    setReadingFrom(undefined)
     setShowScrollToBottom(false)
     const conversation = conversationRef.current
     if (!conversation) return

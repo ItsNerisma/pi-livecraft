@@ -17,6 +17,15 @@ export function conversationHistoryStart(
   return tentativeStart
 }
 
+/** Follow the moving tail unless the reader has pinned an older range by scrolling or jumping. */
+export function conversationWindowStart(
+  messages: readonly { role?: unknown }[],
+  readingFrom?: number,
+): number {
+  const recent = conversationHistoryStart(messages, messages.length)
+  return readingFrom === undefined ? recent : Math.min(readingFrom, recent)
+}
+
 /** Requests another batch only when older history is hidden and the viewport is near its start. */
 export function shouldRevealOlderHistory(historyStart: number, scrollTop: number): boolean {
   return historyStart > 0 && scrollTop <= NEAR_TOP_THRESHOLD

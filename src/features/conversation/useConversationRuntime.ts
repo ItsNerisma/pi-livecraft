@@ -12,6 +12,7 @@ import { advanceEventSequence } from './event-sequence.ts'
 import {
   conversationMessageEntries,
   settleLiveMessage,
+  shareHistoryMessages,
   startLiveAssistantMessage,
   type LiveMessage,
 } from './message-reconciliation.ts'
@@ -27,6 +28,7 @@ import {
   applyToolCallUpdate,
   applyToolExecutionUpdate,
   interruptToolCallGeneration,
+  pendingHistoryExecutions,
   toolCallInUpdate,
   toolExecutionUpdateInEvent,
   type ToolExecution,
@@ -164,13 +166,17 @@ export function useConversationRuntime(
             return nextSnapshot
           flushLiveUpdates()
           snapshotSessionIdRef.current = sessionId
-          setSnapshot(nextSnapshot)
+          // Replay events below, but never retain the replay buffer as part of the rendered state.
+          setSnapshot({ ...nextSnapshot, liveEvents: [] })
           setSnapshotSessionId(sessionId)
-          const displayedMessages = conversationMessageEntries(
-            nextSnapshot.messages,
-            liveMessagesRef.current,
-          )
-            .map(({ message }) => message)
+          const { messages } = nextSnapshot
+          const entries = conversationMessageEntries(messages, liveMessagesRef.current)
+          const shared = shareHistoryMessages(liveMessagesRef.current, entries)
+          if (shared !== liveMessagesRef.current) {
+            liveMessagesRef.current = shared
+            setLiveMessages(shared)
+          }
+          const displayedMessages = entries.map(({ message }) => message)
           const refreshedPlan = planFromMessages(displayedMessages)
           if (displayedMessages.at(-1)?.role === 'user') setPlan(undefined)
           else if (refreshedPlan)
@@ -197,6 +203,7 @@ export function useConversationRuntime(
               )
             }
           }
+          setToolExecutions((current) => pendingHistoryExecutions(current, messages))
         } catch (cause) {
           if (
             !request.cancelled

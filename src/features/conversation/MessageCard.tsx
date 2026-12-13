@@ -177,7 +177,7 @@ function renderContent(
               copyablePre={role === 'assistant'}
               key={`reasoning-${contentIndex}`}
               onError={onError}
-              streaming={streaming}
+              streaming={streaming && contentIndex === content.length - 1}
             >
               {reasoningTextForDisplay(role, part.thinking)}
             </ReasoningBlock>
@@ -199,19 +199,19 @@ function renderContent(
   )
 }
 
-/** Presents thinking directly in the thread with a subtle hierarchy. */
+/** Parse reasoning once another part starts or the message settles, not on every delta. */
 function ReasoningBlock(
-  { children, copyablePre, live = false, onError, streaming = false }: {
+  { children, copyablePre, onError, streaming }: {
     children: string
     copyablePre: boolean
-    live?: boolean
     onError?: (cause: unknown) => void
-    streaming?: boolean
+    streaming: boolean
   },
 ) {
+  if (streaming) return <div className='reasoning reasoning-streaming'>{children}</div>
   return (
-    <div className={`reasoning${live ? ' conversation-entry' : ''}`}>
-      <Markdown copyablePre={copyablePre} onError={onError} streaming={streaming}>
+    <div className='reasoning'>
+      <Markdown copyablePre={copyablePre} onError={onError}>
         {children}
       </Markdown>
     </div>

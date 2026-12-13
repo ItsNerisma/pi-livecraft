@@ -129,6 +129,25 @@ export function applyToolCallUpdate(
   }]
 }
 
+/** Keep live output until history can render both the call and its result without it. */
+export function pendingHistoryExecutions(
+  executions: ToolExecution[],
+  messages: JsonObject[],
+): ToolExecution[] {
+  if (!executions.some((execution) => execution.result)) return executions
+  const calls = new Set<string>()
+  const results = new Set<string>()
+  for (const message of messages) {
+    for (const call of toolCallsInMessage(message)) calls.add(call.id)
+    const result = toolResultInMessage(message)
+    if (result) results.add(result.toolCallId)
+  }
+  const pending = executions.filter(({ id, result }) =>
+    !result || !calls.has(id) || !results.has(id)
+  )
+  return pending.length === executions.length ? executions : pending
+}
+
 /** Freezes calls whose generation produced no end event. */
 export function interruptToolCallGeneration(executions: ToolExecution[]): ToolExecution[] {
   return executions.map((execution) =>

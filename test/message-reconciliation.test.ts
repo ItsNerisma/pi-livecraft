@@ -6,6 +6,7 @@ import {
   sameAssistantMessage,
   sameMessage,
   settleLiveMessage,
+  shareHistoryMessages,
   startLiveAssistantMessage,
 } from '../src/features/conversation/message-reconciliation.ts'
 
@@ -102,6 +103,25 @@ test('preserves streamed identities when messages move into history', () => {
       { key: 'live-2', source: 'history' },
     ],
   )
+})
+
+test('shares only matched settled payloads with history without moving the stream', () => {
+  const first = { role: 'assistant', timestamp: 10, content: 'first' }
+  const last = { role: 'assistant', timestamp: 11, content: 'last' }
+  const history = [first, last]
+  const live = [
+    { id: 'one', message: { ...first }, streaming: false },
+    { id: 'pending', message: { role: 'user', content: 'pending' }, streaming: false },
+    { id: 'two', message: { ...last }, streaming: true },
+  ]
+  const entries = conversationMessageEntries(history, live)
+  const shared = shareHistoryMessages(live, entries)
+  assert.equal(shared[0].message, first)
+  assert.notEqual(live[0].message, first)
+  assert.equal(shared[1], live[1])
+  assert.equal(shared[2], live[2])
+  assert.deepEqual(conversationMessageEntries(history, shared), entries)
+  assert.equal(shareHistoryMessages(shared, entries), shared)
 })
 
 test('settles the previous live assistant at a new message boundary and at completion', () => {

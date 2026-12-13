@@ -1,6 +1,10 @@
 # Conversation
 
-`useConversationRuntime` owns state for the selected Pi conversation: snapshots, streamed messages, steering queue reconciliation, activity, tool execution updates, observed durations, event sequences, replay of snapshot `liveEvents`, and the committed plan read from `update_plan` results (see [plan](/src/features/plan/README.md)). It rejects stale snapshot responses and updates streamed assistant state every 16 ms through `live-flush-scheduler.ts`; live assistant Markdown paints its first chunk immediately and is then throttled to about 100 ms, while message and turn boundaries render their final content immediately. History Markdown remains eagerly parsed for mounted batches. A missed `agent_settled` (backend or manager down for a moment) would otherwise keep the turn stuck as running, so snapshots fetched after the newest applied agent event also reconcile that turn from Pi's state; `agent-turn.ts` reads and gates that adoption.
+`useConversationRuntime` owns state for the selected Pi conversation: snapshots, streamed messages, steering queue reconciliation, activity, tool execution updates, observed durations, event sequences, replay of snapshot `liveEvents`, and the committed plan read from `update_plan` results (see [plan](/src/features/plan/README.md)). It rejects stale snapshot responses and updates streamed assistant state every 16 ms through `live-flush-scheduler.ts`; live assistant answers paint their first Markdown chunk immediately and throttle later updates to about 100 ms. The active thinking block streams as plain text with line breaks. It switches to Markdown when the next content part arrives or the message settles. History Markdown remains eagerly parsed for mounted batches.
+
+The runtime replays snapshot events without storing the replay buffer in React state. Matched, settled live messages share their payload with history and retain their React keys. Once the snapshot contains both a tool call and its result, the runtime releases the completed live execution, including partial output.
+
+A missed `agent_settled` (backend or manager down for a moment) would otherwise keep the turn stuck as running, so snapshots fetched after the newest applied agent event also reconcile that turn from Pi's state; `agent-turn.ts` reads and gates that adoption.
 
 `App.tsx` keeps only cross-feature Pi effects such as session status, dialogs, Git refreshes, quotas, and notifications. Live and replayed events pass through that orchestration before reaching the runtime so their ordering and sequence deduplication remain consistent.
 
@@ -32,7 +36,7 @@ Conversation views are simplified (messages only), semi-detailed (tool headers o
 
 ## History rendering
 
-The thread mounts recent history first and leaves older messages unmounted until the reader scrolls up near the top or jumps to an older target. Scrolling prepends one bounded batch without moving the messages already in view. A jump mounts the range from its target forward; the rail and session analysis still cover the full history.
+While following live output, the thread keeps only a recent batch of history mounted as new messages arrive. Scrolling up or jumping to a target pins the reader's range until following resumes. Scrolling near the top prepends one bounded batch without moving the messages already in view. A jump mounts the range from its target forward; the rail and session analysis still cover the full history.
 
 ## Read-only follow view
 

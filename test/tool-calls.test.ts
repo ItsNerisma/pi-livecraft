@@ -10,6 +10,7 @@ import {
   applyToolExecutionUpdate,
   interruptToolCallGeneration,
   isToolCallPending,
+  pendingHistoryExecutions,
   toolCallInUpdate,
   toolCallsInMessage,
   toolContentText,
@@ -43,6 +44,21 @@ test('extracts tool calls and their resolved result from Pi messages', () => {
     details: undefined,
   })
   assert.equal(toolContentText(result?.content), 'import App')
+})
+
+test('releases completed executions only after the snapshot contains both call and result', () => {
+  const call = { type: 'toolCall', id: 'one', name: 'read', arguments: {} }
+  const message = { role: 'assistant', content: [call] }
+  const result = { toolCallId: 'one', toolName: 'read', content: 'done', isError: false }
+  const saved = { role: 'toolResult', ...result }
+  const running: ToolExecution = { id: 'two', name: 'read', args: {}, status: 'running' }
+  const executions: ToolExecution[] = [
+    { ...running, id: 'one', partialResult: { ...result, content: 'partial' }, result },
+    running,
+  ]
+  assert.equal(pendingHistoryExecutions(executions, [message]), executions)
+  assert.equal(pendingHistoryExecutions(executions, [saved]), executions)
+  assert.deepEqual(pendingHistoryExecutions(executions, [message, saved]), [running])
 })
 
 test('tracks raw tool arguments from generation start to completion', () => {

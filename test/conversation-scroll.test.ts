@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   conversationHistoryStart,
+  conversationWindowStart,
   isNearConversationBottom,
   resumesAutoScrollAfterDownwardScroll,
   shouldRevealOlderHistory,
@@ -25,6 +26,17 @@ test('conversationHistoryStart bounds a long turn and history without users', ()
   assert.equal(conversationHistoryStart(longTurn, longTurn.length), 70)
   assert.equal(conversationHistoryStart(longTurn, 70), 10)
   assert.equal(conversationHistoryStart(withoutUser, withoutUser.length), 70)
+})
+
+test('bounds a growing thread while following but preserves a reader’s range until resume', () => {
+  const messages = Array.from({ length: 60 }, () => ({ role: 'assistant' }))
+  const pinned = conversationWindowStart(messages)
+  assert.equal(pinned, 10)
+  messages.push(...Array.from({ length: 500 }, () => ({ role: 'assistant' })))
+  assert.equal(conversationWindowStart(messages, pinned), 10)
+  assert.equal(conversationWindowStart(messages, 0), 0)
+  assert.equal(conversationWindowStart(messages), 510)
+  assert.equal(conversationWindowStart(messages.slice(0, 20), pinned), 0)
 })
 
 test('reveals hidden history only near the top of the thread', () => {

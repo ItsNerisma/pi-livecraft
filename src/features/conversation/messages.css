@@ -118,6 +118,9 @@
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
+.reasoning-streaming {
+  white-space: pre-wrap;
+}
 .reasoning pre {
   overflow-x: auto;
   padding: 9px 10px;
