@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { getSnapshot } from '../../api.ts'
+import { getSnapshot, type VersionedSnapshot } from '../../api.ts'
 import {
   assistantMessageAfterEvent,
   assistantMessageInEvent,
@@ -80,7 +80,9 @@ export function useConversationRuntime(
     ReadonlyMap<number, number>
   >(new Map())
   const selectedIdRef = useRef(selectedId)
-  const snapshotSessionIdRef = useRef('')
+  const snapshotBase = useRef<{ sessionId: string; snapshot: VersionedSnapshot } | undefined>(
+    undefined,
+  )
   const snapshotRefreshVersionRef = useRef(0)
   const snapshotRefreshRef = useRef<SnapshotRefreshRequest | undefined>(undefined)
   const appliedPiEventSequenceRef = useRef(0)
@@ -106,7 +108,7 @@ export function useConversationRuntime(
     intermediateRefresh.cancel()
     if (!sessionId) {
       snapshotRefreshRef.current?.controller.abort()
-      snapshotSessionIdRef.current = ''
+      snapshotBase.current = undefined
       setSnapshot(emptySnapshot)
       setSnapshotSessionId('')
       return Promise.resolve(undefined)
@@ -126,9 +128,9 @@ export function useConversationRuntime(
       controller,
     } as SnapshotRefreshRequest
     request.promise = (async () => {
-      let nextSnapshot: SessionSnapshot | undefined
+      let nextSnapshot: VersionedSnapshot | undefined
       // Fetch a newly selected session immediately, while retaining debounce for later refreshes.
-      let delayNextRefresh = snapshotSessionIdRef.current === sessionId
+      let delayNextRefresh = snapshotBase.current?.sessionId === sessionId
       do {
         if (delayNextRefresh)
           await new Promise<void>((resolve) => window.setTimeout(resolve, snapshotRefreshDelayMs))
@@ -138,13 +140,19 @@ export function useConversationRuntime(
         const version = ++snapshotRefreshVersionRef.current
         const fetchedAt = performance.now()
         try {
-          nextSnapshot = await getSnapshot(sessionId, signal)
+          const base = snapshotBase.current
+          nextSnapshot = await getSnapshot(
+            sessionId,
+            signal,
+            base?.sessionId === sessionId ? base.snapshot : undefined,
+          )
           if (signal.aborted) return undefined
           if (version !== snapshotRefreshVersionRef.current || sessionId !== selectedIdRef.current)
             return nextSnapshot
-          snapshotSessionIdRef.current = sessionId
-          // Replay events below, but never retain the replay buffer as part of the rendered state.
-          setSnapshot({ ...nextSnapshot, liveEvents: [] })
+          // Keep the accepted snapshot as the next request's base, never its replay buffer.
+          const accepted = { ...nextSnapshot, liveEvents: [] }
+          snapshotBase.current = { sessionId, snapshot: accepted }
+          setSnapshot(accepted)
           setSnapshotSessionId(sessionId)
           const { messages } = nextSnapshot
           let displayedMessages: JsonObject[] = messages
@@ -340,7 +348,7 @@ export function useConversationRuntime(
   useEffect(() => {
     resetStream()
     appliedPiEventSequenceRef.current = 0
-    snapshotSessionIdRef.current = ''
+    snapshotBase.current = undefined
     setSnapshot(emptySnapshot)
     setSnapshotSessionId('')
     setPendingSteering([])

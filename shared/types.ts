@@ -237,6 +237,16 @@ export interface SessionSnapshot {
   liveEvents: Array<{ data: JsonObject; sequence: number }>
 }
 
+/** Opt-in HTTP snapshot. The client already holds the first `retainedMessages` messages. */
+export interface SessionSnapshotUpdate
+  extends Pick<SessionSnapshot, 'state' | 'stats' | 'liveEvents' | 'messages'>
+{
+  revision: string
+  retainedMessages: number
+  /** Null only when all three lists match the revision supplied by the client. */
+  catalog: Pick<SessionSnapshot, 'models' | 'commands' | 'promptTemplates'> | null
+}
+
 /** Rate-limit window reported as remaining allowance, shared by percent-based providers. */
 export interface RateWindow {
   period: '5h' | '7d' | 'month'

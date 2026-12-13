@@ -1,8 +1,15 @@
+import { createHash } from 'node:crypto'
+import { setImmediate } from 'node:timers/promises'
 import {
   assistantMessageAfterEvent,
   assistantMessageInEvent,
 } from '../shared/assistant-message-stream.ts'
-import type { ConversationMessage, JsonObject } from '../shared/types.ts'
+import type {
+  ConversationMessage,
+  JsonObject,
+  SessionSnapshot,
+  SessionSnapshotUpdate,
+} from '../shared/types.ts'
 import { isObject } from '../shared/is-object.ts'
 
 export interface SequencedPiEvent {
@@ -72,6 +79,43 @@ export class LiveSessionEvents {
 
   #deletePrefix(prefix: string): void {
     for (const key of this.#events.keys()) if (key.startsWith(prefix)) this.#events.delete(key)
+  }
+}
+
+/**
+ * Validate the prefix against the current branch, without retaining a history per browser.
+ * Include every visible field (not just entry IDs): fork permissions can change independently.
+ */
+export async function snapshotUpdate(
+  snapshot: SessionSnapshot,
+  revision: string,
+): Promise<SessionSnapshotUpdate> {
+  const { messages, models, commands, promptTemplates, state, stats, liveEvents } = snapshot
+  const catalog = { models, commands, promptTemplates }
+  const catalogHash = createHash('sha256').update(JSON.stringify(catalog)).digest('hex')
+  const previous = /^(\d{1,10}):([a-f0-9]{64}):([a-f0-9]{64})$/.exec(revision)
+  const count = Number(previous?.[1] ?? 0)
+  const history = createHash('sha256')
+  let retainedMessages = 0
+  // Give pending SSE and input requests a turn while verifying long histories.
+  const sliceMs = 8
+  let deadline = performance.now() + sliceMs
+  for (let i = 0; i < messages.length; i++) {
+    if (performance.now() >= deadline) {
+      await setImmediate()
+      deadline = performance.now() + sliceMs
+    }
+    history.update(JSON.stringify(messages[i])).update('\n')
+    if (i + 1 === count && history.copy().digest('hex') === previous?.[2]) retainedMessages = count
+  }
+  return {
+    state,
+    stats,
+    liveEvents,
+    revision: `${messages.length}:${history.digest('hex')}:${catalogHash}`,
+    retainedMessages,
+    messages: retainedMessages ? messages.slice(retainedMessages) : messages,
+    catalog: catalogHash === previous?.[3] ? null : catalog,
   }
 }
 

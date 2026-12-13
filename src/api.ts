@@ -12,6 +12,7 @@ import type {
   QuotaSnapshot,
   RecentSession,
   SessionSnapshot,
+  SessionSnapshotUpdate,
   SessionSummary,
   SessionTranscript,
   TodoItem,
@@ -252,13 +253,37 @@ export async function renameSession(
   })
 }
 
+export type VersionedSnapshot = SessionSnapshot & { revision?: string }
+
+/** Reuse only the prefix validated by the backend for this exact request. */
 export async function getSnapshot(
   sessionId: string,
   signal?: AbortSignal,
-): Promise<SessionSnapshot> {
-  return request<SessionSnapshot>(`/api/sessions/${encodeURIComponent(sessionId)}/snapshot`, {
-    signal,
-  })
+  previous?: VersionedSnapshot,
+): Promise<VersionedSnapshot> {
+  const update = await request<SessionSnapshot | SessionSnapshotUpdate>(
+    `/api/sessions/${encodeURIComponent(sessionId)}/snapshot`,
+    { signal, headers: { 'X-Livecraft-Snapshot': previous?.revision ?? 'initial' } },
+  )
+  // A backend predating incremental reads returns a normal full snapshot.
+  if (!('revision' in update)) return update
+  const { retainedMessages, catalog, ...snapshot } = update
+  if (retainedMessages !== 0 || catalog === null) {
+    if (
+      !previous?.revision
+      || (retainedMessages !== 0 && retainedMessages !== previous.messages.length)
+    )
+      throw new Error('Snapshot update does not match the selected history.')
+    if (retainedMessages) {
+      snapshot.messages = snapshot.messages.length
+        ? previous.messages.concat(snapshot.messages)
+        : previous.messages
+    }
+  }
+  const lists = catalog ?? previous
+  if (!lists) throw new Error('Missing snapshot catalog.')
+  const { models, commands, promptTemplates } = lists
+  return { ...snapshot, models, commands, promptTemplates }
 }
 
 export async function getQuotas(): Promise<QuotaSnapshot> {

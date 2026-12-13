@@ -33,7 +33,7 @@ import {
   resolveWorkspaceFilePath,
   WorkspaceFileError,
 } from './workspace-file.ts'
-import { activeSessionMessages, LiveSessionEvents } from './session-snapshot.ts'
+import { activeSessionMessages, LiveSessionEvents, snapshotUpdate } from './session-snapshot.ts'
 import { readPiSessionTranscript } from './session-transcript.ts'
 import { loadPromptTemplates, savePromptTemplate } from './prompt-templates.ts'
 import {
@@ -512,7 +512,13 @@ async function route(request: IncomingMessage, response: ServerResponse): Promis
       stats: objectData(stats),
       liveEvents: liveSessionEvents.get(sessionId)?.snapshot() ?? [],
     }
-    sendJson(response, 200, snapshot)
+    const revision = request.headers['x-livecraft-snapshot']
+    response.setHeader('Cache-Control', 'no-store')
+    sendJson(
+      response,
+      200,
+      typeof revision === 'string' ? await snapshotUpdate(snapshot, revision) : snapshot,
+    )
     return
   }
 

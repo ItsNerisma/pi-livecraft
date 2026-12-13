@@ -4,9 +4,11 @@
 
 Live assistant answers paint their first Markdown chunk immediately and throttle later updates to about 33 ms. The active thinking block streams as plain text with line breaks. It switches to Markdown when the next content part arrives or the message settles. History Markdown remains eagerly parsed for mounted batches.
 
-The thread indexes each snapshot by user text and assistant timestamp. It compares assistant content only for possible matches, including messages without timestamps, and never caches the serialized content. Stream updates reconcile live messages against this index and materialize only the mounted history range. The runtime replays snapshot events without storing the replay buffer in React state. Matched, settled live messages share their payload with history and retain their React keys. Once the snapshot contains both a tool call and its result, the runtime releases the completed live execution, including partial output.
+For [incremental snapshots](/docs/ARCHITECTURE.md#incremental-session-snapshots), the runtime keeps only the selected session's last accepted snapshot as a base. `src/api.ts` preserves unchanged message and model references so refreshing session stats does not rebuild the thread or model picker.
 
-Intermediate message and tool completions share a 400 ms window before requesting a full snapshot. Explicit refreshes, reconnects and turn completion supersede that timer. The stream still displays completed content immediately. Switching sessions aborts an in-flight snapshot read for the previous session.
+The thread indexes each history by user text and assistant timestamp. It compares assistant content only for possible matches, including messages without timestamps, and never caches the serialized content. Stream updates reconcile live messages against this index and materialize only the mounted history range. The runtime replays snapshot events without storing the replay buffer in React state. Matched, settled live messages share their payload with history and retain their React keys. Once the snapshot contains both a tool call and its result, the runtime releases the completed live execution, including partial output.
+
+Intermediate message and tool completions share a 400 ms window before refreshing the snapshot. Explicit refreshes, reconnects and turn completion supersede that timer. The stream still displays completed content immediately. Switching sessions aborts an in-flight snapshot read for the previous session.
 
 A missed `agent_settled` (backend or manager down for a moment) would otherwise keep the turn stuck as running, so snapshots fetched after the newest applied agent event also reconcile that turn from Pi's state; `agent-turn.ts` reads and gates that adoption.
 
