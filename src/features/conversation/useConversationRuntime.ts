@@ -14,7 +14,6 @@ import {
   settleLiveMessage,
   shareHistoryMessages,
   startLiveAssistantMessage,
-  type LiveMessage,
 } from './message-reconciliation.ts'
 import {
   keepAdvancedPlan,
@@ -31,9 +30,9 @@ import {
   pendingHistoryExecutions,
   toolCallInUpdate,
   toolExecutionUpdateInEvent,
-  type ToolExecution,
   type ToolResult,
 } from './tool-protocol.ts'
+import { createConversationStream } from './conversation-stream.ts'
 import { createLiveFlushScheduler } from './live-flush-scheduler.ts'
 
 const emptySnapshot: SessionSnapshot = {
@@ -47,11 +46,18 @@ const emptySnapshot: SessionSnapshot = {
 }
 
 const snapshotRefreshDelayMs = 100
+// Intermediate tool results are already visible in the stream. Coalesce full-history reads
+// during bursts, without postponing a final settle, a reconnect or a user-initiated refresh.
+const intermediateRefreshWindowMs = 400
+const browserTimer = {
+  setTimeout: (callback: () => void, delayMs: number) => window.setTimeout(callback, delayMs),
+  clearTimeout: (handle: number) => window.clearTimeout(handle),
+}
 
 interface SnapshotRefreshRequest {
   sessionId: string
   needsRefresh: boolean
-  cancelled: boolean
+  controller: AbortController
   promise: Promise<SessionSnapshot | undefined>
 }
 
@@ -63,12 +69,10 @@ export function useConversationRuntime(
 ) {
   const [snapshot, setSnapshot] = useState<SessionSnapshot>(emptySnapshot)
   const [snapshotSessionId, setSnapshotSessionId] = useState('')
-  const [liveMessages, setLiveMessages] = useState<LiveMessage[]>([])
   const [pendingSteering, setPendingSteering] = useState<string[]>([])
   const [activity, setActivity] = useState<Activity | null>(null)
   const [agentTurnRunning, setAgentTurnRunning] = useState(false)
   const [plan, setPlan] = useState<PlanState | undefined>()
-  const [toolExecutions, setToolExecutions] = useState<ToolExecution[]>([])
   const [observedToolDurations, setObservedToolDurations] = useState<ReadonlyMap<string, number>>(
     new Map(),
   )
@@ -85,67 +89,41 @@ export function useConversationRuntime(
   const queueUpdateVersionRef = useRef(0)
   /** Instant the newest agent lifecycle event was applied; 0 before any event this session view. */
   const agentEventAppliedAtRef = useRef(0)
-  const liveMessagesRef = useRef<LiveMessage[]>([])
   const liveMessageIndexRef = useRef(-1)
-  const pendingLiveMessagesRef = useRef<LiveMessage[] | undefined>(undefined)
-  const [liveFlushScheduler] = useState(() =>
-    createLiveFlushScheduler({
-      setTimeout: (callback, delayMs) => window.setTimeout(callback, delayMs),
-      clearTimeout: (handle) => window.clearTimeout(handle),
-    })
+  const [stream] = useState(() => createConversationStream(browserTimer))
+  const [intermediateRefresh] = useState(() =>
+    createLiveFlushScheduler(browserTimer, intermediateRefreshWindowMs)
   )
   selectedIdRef.current = selectedId
 
-  /** Applies the latest streamed assistant messages after cancelling their scheduled flush. */
-  const flushLiveUpdates = useCallback(() => {
-    liveFlushScheduler.cancel()
-    const pending = pendingLiveMessagesRef.current
-    pendingLiveMessagesRef.current = undefined
-    if (pending) {
-      liveMessagesRef.current = pending
-      setLiveMessages(pending)
-    }
-  }, [liveFlushScheduler])
-
-  /** Queues assistant message updates and renders the latest at most every 16 ms. */
-  const queueLiveMessage = useCallback((message: JsonObject) => {
-    const index = liveMessageIndexRef.current
-    if (index < 0) return
-    const next = [...(pendingLiveMessagesRef.current ?? liveMessagesRef.current)]
-    next[index] = { ...next[index], message }
-    pendingLiveMessagesRef.current = next
-    liveFlushScheduler.schedule(flushLiveUpdates)
-  }, [flushLiveUpdates, liveFlushScheduler])
-
-  /** Clears streamed assistant messages when the displayed session changes. */
-  const clearLiveMessages = useCallback(() => {
-    liveFlushScheduler.cancel()
-    pendingLiveMessagesRef.current = undefined
-    liveMessagesRef.current = []
+  const resetStream = useCallback(() => {
     liveMessageIndexRef.current = -1
-    setLiveMessages([])
-  }, [liveFlushScheduler])
+    stream.reset()
+  }, [stream])
 
   /** Synchronizes the selected snapshot and replays newer buffered manager events. */
   const refreshSnapshot = useCallback((sessionId: string): Promise<SessionSnapshot | undefined> => {
+    intermediateRefresh.cancel()
     if (!sessionId) {
-      const current = snapshotRefreshRef.current
-      if (current) current.cancelled = true
+      snapshotRefreshRef.current?.controller.abort()
       snapshotSessionIdRef.current = ''
       setSnapshot(emptySnapshot)
       setSnapshotSessionId('')
       return Promise.resolve(undefined)
     }
     const current = snapshotRefreshRef.current
-    if (current?.sessionId === sessionId) {
+    if (current?.sessionId === sessionId && !current.controller.signal.aborted) {
       current.needsRefresh = true
       return current.promise
     }
-    if (current) current.cancelled = true
+    // Drop the response body too, rather than parsing a large snapshot for a session we left.
+    current?.controller.abort()
+    const controller = new AbortController()
+    const { signal } = controller
     const request = {
       sessionId,
       needsRefresh: false,
-      cancelled: false,
+      controller,
     } as SnapshotRefreshRequest
     request.promise = (async () => {
       let nextSnapshot: SessionSnapshot | undefined
@@ -154,29 +132,27 @@ export function useConversationRuntime(
       do {
         if (delayNextRefresh)
           await new Promise<void>((resolve) => window.setTimeout(resolve, snapshotRefreshDelayMs))
-        if (request.cancelled) return nextSnapshot
+        if (signal.aborted) return undefined
         delayNextRefresh = true
         request.needsRefresh = false
         const version = ++snapshotRefreshVersionRef.current
         const fetchedAt = performance.now()
         try {
-          nextSnapshot = await getSnapshot(sessionId)
-          if (request.cancelled) return nextSnapshot
+          nextSnapshot = await getSnapshot(sessionId, signal)
+          if (signal.aborted) return undefined
           if (version !== snapshotRefreshVersionRef.current || sessionId !== selectedIdRef.current)
             return nextSnapshot
-          flushLiveUpdates()
           snapshotSessionIdRef.current = sessionId
           // Replay events below, but never retain the replay buffer as part of the rendered state.
           setSnapshot({ ...nextSnapshot, liveEvents: [] })
           setSnapshotSessionId(sessionId)
           const { messages } = nextSnapshot
-          const entries = conversationMessageEntries(messages, liveMessagesRef.current)
-          const shared = shareHistoryMessages(liveMessagesRef.current, entries)
-          if (shared !== liveMessagesRef.current) {
-            liveMessagesRef.current = shared
-            setLiveMessages(shared)
+          let displayedMessages: JsonObject[] = messages
+          if (stream.messages.length) {
+            const entries = conversationMessageEntries(messages, stream.messages)
+            stream.setMessages(shareHistoryMessages(stream.messages, entries))
+            displayedMessages = entries.map(({ message }) => message)
           }
-          const displayedMessages = entries.map(({ message }) => message)
           const refreshedPlan = planFromMessages(displayedMessages)
           if (displayedMessages.at(-1)?.role === 'user') setPlan(undefined)
           else if (refreshedPlan)
@@ -191,9 +167,8 @@ export function useConversationRuntime(
           if (agentTurn !== undefined) setAgentTurnRunning(agentTurn)
           const latestLiveSequence = nextSnapshot.liveEvents.at(-1)?.sequence ?? 0
           if (latestLiveSequence > appliedPiEventSequenceRef.current) {
-            clearLiveMessages()
+            resetStream()
             setActivity(null)
-            setToolExecutions([])
             appliedPiEventSequenceRef.current = 0
             for (const liveEvent of nextSnapshot.liveEvents) {
               replayEvent(
@@ -203,16 +178,17 @@ export function useConversationRuntime(
               )
             }
           }
-          setToolExecutions((current) => pendingHistoryExecutions(current, messages))
+          stream.updateTools((current) => pendingHistoryExecutions(current, messages))
+          stream.flush()
         } catch (cause) {
           if (
-            !request.cancelled
+            !signal.aborted
             && version === snapshotRefreshVersionRef.current
             && sessionId === selectedIdRef.current
           ) onError(cause)
-          return nextSnapshot
+          return signal.aborted ? undefined : nextSnapshot
         }
-      } while (request.needsRefresh && !request.cancelled)
+      } while (request.needsRefresh && !signal.aborted)
       return nextSnapshot
     })()
       .finally(() => {
@@ -220,7 +196,7 @@ export function useConversationRuntime(
       })
     snapshotRefreshRef.current = request
     return request.promise
-  }, [clearLiveMessages, flushLiveUpdates, onError, replayEvent])
+  }, [intermediateRefresh, onError, replayEvent, resetStream, stream])
 
   /** Applies a selected-session Pi event once, preserving stream sequence and replay order. */
   const handlePiEvent = useCallback(
@@ -247,20 +223,20 @@ export function useConversationRuntime(
       }
       const streamedToolCall = toolCallInUpdate(event)
       if (streamedToolCall) {
-        setToolExecutions((current) =>
+        stream.updateTools((current) =>
           applyToolCallUpdate(current, streamedToolCall, crypto.randomUUID())
         )
       }
       const toolExecutionUpdate = toolExecutionUpdateInEvent(event)
       if (toolExecutionUpdate)
-        setToolExecutions((current) => applyToolExecutionUpdate(current, toolExecutionUpdate))
+        stream.updateTools((current) => applyToolExecutionUpdate(current, toolExecutionUpdate))
       if (
         event.type === 'tool_execution_start' && typeof event.toolCallId === 'string'
         && typeof event.toolName === 'string'
       ) {
         const { args, toolCallId: id, toolName: name } = event
         toolStartedAtRef.current.set(id, performance.now())
-        setToolExecutions((current) => [
+        stream.updateTools((current) => [
           ...current.filter((execution) => execution.id !== id),
           { id, name, args, status: 'running' },
         ])
@@ -285,72 +261,64 @@ export function useConversationRuntime(
           isError: event.isError === true,
           details,
         }
-        setToolExecutions((current) =>
-          current.map((execution) => execution.id === id ? { ...execution, result } : execution)
+        stream.updateTools((current) =>
+          current.map((execution) =>
+            execution.id === id ? { ...execution, partialResult: undefined, result } : execution
+          )
         )
         if (event.toolName === updatePlanToolName && !result.isError) {
           const committed = planStateFromDetails(details)
           if (committed) setPlan(committed)
         }
-        void refreshSnapshot(sessionId)
+      }
+      if (event.type === 'tool_execution_end' || event.type === 'message_end') {
+        intermediateRefresh.schedule(() => void refreshSnapshot(sessionId))
       }
       setActivity((current) => {
         const next = activityForPiEvent(current, event)
         return next?.kind === current?.kind ? current : next
       })
       if (event.type === 'message_start') {
-        flushLiveUpdates()
-        setToolExecutions(interruptToolCallGeneration)
+        stream.updateTools(interruptToolCallGeneration)
         const message = assistantMessageInEvent(event)
         if (message) {
           const next = startLiveAssistantMessage(
-            liveMessagesRef.current,
+            stream.messages,
             crypto.randomUUID(),
             message,
           )
-          liveMessagesRef.current = next
           liveMessageIndexRef.current = next.length - 1
-          setLiveMessages(next)
+          stream.setMessages(next)
         }
       }
-      if (event.type === 'message_update' && isObject(event.assistantMessageEvent)) {
-        const live = (pendingLiveMessagesRef.current ?? liveMessagesRef.current)[
-          liveMessageIndexRef.current
-        ]
-        const message = assistantMessageAfterEvent(live?.message ?? null, event)
-        if (message) queueLiveMessage(message)
-        if (event.assistantMessageEvent.type === 'error')
-          setToolExecutions(interruptToolCallGeneration)
-      }
-      if (event.type === 'message_end') {
-        const live = (pendingLiveMessagesRef.current ?? liveMessagesRef.current)[
-          liveMessageIndexRef.current
-        ]
-        const message = assistantMessageAfterEvent(live?.message ?? null, event)
-        if (message) queueLiveMessage(message)
+      if (event.type === 'message_update' || event.type === 'message_end') {
+        const index = liveMessageIndexRef.current
+        const live = stream.messages[index]
+        if (live) {
+          const message = assistantMessageAfterEvent(live.message, event)
+          if (message && message !== live.message)
+            stream.setMessages(stream.messages.with(index, { ...live, message }))
+        }
+        if (isObject(event.assistantMessageEvent) && event.assistantMessageEvent.type === 'error')
+          stream.updateTools(interruptToolCallGeneration)
       }
       const settledRequestDuration = event
               .type === 'agent_settled' && requestStartedAtRef.current !== undefined
         ? performance.now() - requestStartedAtRef.current
         : undefined
+      if (event.type === 'message_end' || event.type === 'agent_settled') {
+        stream.setMessages(settleLiveMessage(stream.messages, liveMessageIndexRef.current))
+        stream.updateTools(interruptToolCallGeneration)
+      }
       if (event.type === 'agent_settled') {
         setAgentTurnRunning(false)
         agentEventAppliedAtRef.current = performance.now()
         requestStartedAtRef.current = undefined
-      }
-      if (event.type === 'message_end' || event.type === 'agent_settled') {
-        const liveMessages = pendingLiveMessagesRef.current ?? liveMessagesRef.current
-        const current = liveMessages[liveMessageIndexRef.current]
-        if (current?.streaming) {
-          pendingLiveMessagesRef.current = settleLiveMessage(
-            liveMessages,
-            liveMessageIndexRef.current,
-          )
-        }
-        flushLiveUpdates()
-        setToolExecutions(interruptToolCallGeneration)
         void refreshSnapshot(sessionId).then((nextSnapshot) => {
-          if (!nextSnapshot || settledRequestDuration === undefined) return
+          if (
+            !nextSnapshot || sessionId !== selectedIdRef.current
+            || settledRequestDuration === undefined
+          ) return
           const requestTimestamp = lastUserTimestamp(nextSnapshot.messages)
           if (requestTimestamp !== undefined)
             setObservedRequestDurations((current) =>
@@ -358,12 +326,19 @@ export function useConversationRuntime(
             )
         })
       }
+      if (event.type === 'message_update' || event.type === 'tool_execution_update')
+        stream.schedule()
+      else if (
+        event.type === 'message_start' || event.type === 'message_end'
+        || event.type === 'tool_execution_start' || event.type === 'tool_execution_end'
+        || event.type === 'agent_settled'
+      ) stream.flush()
     },
-    [flushLiveUpdates, queueLiveMessage, refreshSnapshot],
+    [intermediateRefresh, refreshSnapshot, stream],
   )
 
   useEffect(() => {
-    clearLiveMessages()
+    resetStream()
     appliedPiEventSequenceRef.current = 0
     snapshotSessionIdRef.current = ''
     setSnapshot(emptySnapshot)
@@ -374,15 +349,19 @@ export function useConversationRuntime(
     setAgentTurnRunning(false)
     agentEventAppliedAtRef.current = 0
     setPlan(undefined)
-    setToolExecutions([])
     setObservedToolDurations(new Map())
     setObservedRequestDurations(new Map())
     toolStartedAtRef.current.clear()
     requestStartedAtRef.current = undefined
     void refreshSnapshot(selectedId)
-  }, [clearLiveMessages, refreshSnapshot, selectedId])
+  }, [refreshSnapshot, resetStream, selectedId])
 
-  useEffect(() => () => liveFlushScheduler.cancel(), [liveFlushScheduler])
+  useEffect(() => () => {
+    stream.cancel()
+    intermediateRefresh.cancel()
+    snapshotRefreshRef.current?.controller.abort()
+    snapshotRefreshRef.current = undefined
+  }, [intermediateRefresh, stream])
 
   const addPendingSteering = useCallback((message: string): void => {
     setPendingSteering((current) => [...current, message])
@@ -398,25 +377,27 @@ export function useConversationRuntime(
 
   /** Adds an optimistic user message and returns its removable identity. */
   const addOptimisticUserMessage = useCallback((message: string): string => {
-    flushLiveUpdates()
     const id = crypto.randomUUID()
-    const next = [...liveMessagesRef.current, {
+    const next = [...stream.messages, {
       id,
       message: { role: 'user', content: message, timestamp: Date.now() },
       streaming: false,
     }]
-    liveMessagesRef.current = next
-    setLiveMessages(next)
+    stream.setMessages(next)
+    stream.flush()
     // A new turn ends the previous plan, matching the plan tool's commit-per-task contract.
     setPlan(undefined)
     clearPlanTiming(selectedIdRef.current)
     return id
-  }, [flushLiveUpdates])
+  }, [stream])
 
   const removeLiveMessage = useCallback((id: string): void => {
-    liveMessagesRef.current = liveMessagesRef.current.filter((message) => message.id !== id)
-    setLiveMessages(liveMessagesRef.current)
-  }, [])
+    const index = stream.messages.findIndex((message) => message.id === id)
+    if (index < 0) return
+    if (index < liveMessageIndexRef.current) liveMessageIndexRef.current--
+    stream.setMessages(stream.messages.toSpliced(index, 1))
+    stream.flush()
+  }, [stream])
 
   const clearActivity = useCallback((): void => setActivity(null), [])
   const resetEventSequence = useCallback((): void => {
@@ -429,9 +410,8 @@ export function useConversationRuntime(
     addOptimisticUserMessage,
     addPendingSteering,
     clearActivity,
-    flushLiveUpdates,
+    flushLiveUpdates: stream.flush,
     handlePiEvent,
-    liveMessages,
     observedRequestDurations,
     observedToolDurations,
     pendingSteering,
@@ -442,7 +422,7 @@ export function useConversationRuntime(
     resetEventSequence,
     snapshot,
     snapshotSessionId,
-    toolExecutions,
+    stream,
   }
 }
 

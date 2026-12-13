@@ -7,11 +7,14 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
+  type ComponentProps,
   type KeyboardEvent,
   type WheelEvent,
 } from 'react'
 import type { JsonObject } from '../../../shared/types.ts'
 import type { Activity } from './activity.ts'
+import type { ConversationStream } from './conversation-stream.ts'
 import { turnUsageByMessage } from './message-usage.ts'
 import {
   assistantTurnParts,
@@ -54,6 +57,18 @@ interface ThreadNavigation {
 /** Gives the browser time to start native wheel, key, or touch scrolling. */
 const upwardScrollIntentWindowMs = 200
 const noLiveToolCalls: ReadonlySet<string> = new Set()
+
+/** Keep high-frequency updates below App so typing and sidebars do not compete with the stream. */
+export function LiveConversation(
+  { stream, ...props }:
+    & Omit<ComponentProps<typeof Conversation>, 'liveMessages' | 'toolExecutions'>
+    & {
+      stream: ConversationStream
+    },
+) {
+  const frame = useSyncExternalStore(stream.subscribe, stream.getSnapshot)
+  return <Conversation {...props} {...frame} />
+}
 
 /** Assembles history, the live stream, and tool executions according to the selected detail level. */
 export function Conversation(
@@ -158,17 +173,18 @@ export function Conversation(
     () => new Set([...completedPlansByCallId.values()].map(({ plan }) => JSON.stringify(plan))),
     [completedPlansByCallId],
   )
-  /** Call IDs whose result has arrived, either from history or a live tool_execution_end. */
-  const resolvedCallIds = useMemo(
-    () =>
-      new Set([
-        ...resultsByCallId.keys(),
-        ...toolExecutions.filter((execution) => execution.result !== undefined).map((execution) =>
-          execution.id
-        ),
-      ]),
-    [resultsByCallId, toolExecutions],
-  )
+  // Partial arguments and output cannot close a turn. Keep usage and plan history stable
+  // until a live result actually adds a resolved call to the snapshot.
+  const historyResultIds = useMemo(() => new Set(resultsByCallId.keys()), [resultsByCallId])
+  const resolvedCallIds = useMemo(() => {
+    let ids = historyResultIds
+    for (const { id, result } of toolExecutions) {
+      if (!result || ids.has(id)) continue
+      if (ids === historyResultIds) ids = new Set(historyResultIds)
+      ids.add(id)
+    }
+    return ids
+  }, [historyResultIds, toolExecutions])
   const { usagesByMessage, turnNumbers, lastUsageIndex } = useMemo(
     () => {
       const usagesByMessage = turnUsageByMessage(allMessages, resolvedCallIds)
@@ -235,22 +251,17 @@ export function Conversation(
     previousScrollTopRef.current = conversation.scrollTop
   }, [])
 
-  useEffect(() => {
+  // Read scrollHeight after layout, not after every token. The viewport can also shrink
+  // independently when the composer grows or a panel opens.
+  useLayoutEffect(() => {
     const content = conversationContentRef.current
-    if (!content) return
+    const viewport = conversationRef.current
+    if (!content || !viewport) return
     const observer = new ResizeObserver(scrollToLiveBottom)
     observer.observe(content)
+    observer.observe(viewport)
     return () => observer.disconnect()
   }, [scrollToLiveBottom])
-
-  useLayoutEffect(scrollToLiveBottom, [
-    activity,
-    liveMessages,
-    pendingSteering.length,
-    scrollToLiveBottom,
-    toolExecutions,
-    visibleMessages.length,
-  ])
 
   useEffect(() => {
     if (scrollToBottomRequest > 0) resumeAutoScroll()

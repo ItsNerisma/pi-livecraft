@@ -47,6 +47,9 @@ export function toolCallsInMessage(message: JsonObject): ToolCall[] {
   })
 }
 
+// Delta-only RPC updates have no structured arguments until their JSON is complete.
+const emptyArguments = Object.freeze({})
+
 /** Extracts each step of a tool call to track its raw arguments while they are generated. */
 export function toolCallInUpdate(event: JsonObject): ToolCallUpdate | null {
   if (event.type !== 'message_update' || !isObject(event.assistantMessageEvent)) return null
@@ -62,7 +65,7 @@ export function toolCallInUpdate(event: JsonObject): ToolCallUpdate | null {
     : toolCallFromPartial(update.partial, update.contentIndex as number) ?? {
       id: '',
       name: '',
-      args: {},
+      args: emptyArguments,
     }
   if (!call) return null
 
@@ -150,6 +153,7 @@ export function pendingHistoryExecutions(
 
 /** Freezes calls whose generation produced no end event. */
 export function interruptToolCallGeneration(executions: ToolExecution[]): ToolExecution[] {
+  if (!executions.some((execution) => execution.status === 'generating')) return executions
   return executions.map((execution) =>
     execution.status === 'generating'
       ? { ...execution, status: 'interrupted' }

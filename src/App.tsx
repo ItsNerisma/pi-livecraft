@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+} from 'react'
 import './App.css'
 import {
   commitChanges,
@@ -50,7 +58,7 @@ import {
 } from './features/notifications/tab-attention.ts'
 import { ToastStack, type Toast } from './features/notifications/ToastStack.tsx'
 import { sessionActivity, type PiConnection } from './features/conversation/activity.ts'
-import { Conversation } from './features/conversation/Conversation.tsx'
+import { LiveConversation } from './features/conversation/Conversation.tsx'
 import { SessionTranscriptPane } from './features/conversation/SessionTranscriptPane.tsx'
 import { useConversationRuntime } from './features/conversation/useConversationRuntime.ts'
 import { AskUserQuestionDialog, ExtensionDialog } from './features/dialogs/Dialogs.tsx'
@@ -431,6 +439,12 @@ function App() {
     },
     [openSessionRow, sessions],
   )
+  const handleCreateInWorkspace = useCallback(
+    (path: string) => createSessionInWorkspace(path).then(() => undefined),
+    [createSessionInWorkspace],
+  )
+  const openNewSession = useCallback(() => setNewSessionDialogOpen(true), [setNewSessionDialogOpen])
+  const openSettings = useCallback(() => setSettingsOpen(true), [])
   const handleOpenFollowedSession = useCallback((row: RecentSession): void => {
     setFollowedSession(null)
     void openSessionRow(row).catch((cause) => showToast('error', messageOf(cause)))
@@ -480,7 +494,6 @@ function App() {
     clearActivity,
     flushLiveUpdates,
     handlePiEvent,
-    liveMessages,
     observedRequestDurations,
     observedToolDurations,
     pendingSteering,
@@ -491,7 +504,7 @@ function App() {
     resetEventSequence,
     snapshot,
     snapshotSessionId,
-    toolExecutions,
+    stream,
   } = useConversationRuntime(selectedId, handleWorkspaceError, replayPiEvent)
   const handleForkConversation = useCallback(async (entryId: string): Promise<boolean> => {
     const response = await sendPiCommand(selectedId, { type: 'fork', entryId })
@@ -982,6 +995,11 @@ function App() {
     (agent: string) => activateAgent(selectedId, agent),
     [activateAgent, selectedId],
   )
+  const requestAgentOptions = useCallback(() => fetchAgentOptions(selectedId), [
+    fetchAgentOptions,
+    selectedId,
+  ])
+  const openDictationSetup = useCallback(() => setDictationSetupOpen(true), [])
   /** Executes a composer command and synchronizes capabilities affected by it. */
   const handleComposerCommand = useCallback(async (command: JsonObject) => {
     const result = await sendPiCommand(selectedId, command)
@@ -1086,6 +1104,12 @@ function App() {
   const handleComposerSelectOpened = useCallback(() => setRequestedSelect(null), [])
   const analysisAvailable = selectedSession !== undefined
     && snapshotSessionId === selectedSession.id
+  const toolExecutions = useSyncExternalStore(
+    stream.subscribe,
+    analysisAvailable && activeRightWidget === 'analysis'
+      ? stream.getAnalysisTools
+      : () => undefined,
+  )
   const sessionAnalysis = useMemo(() =>
     !analysisAvailable || activeRightWidget !== 'analysis'
       ? null
@@ -1360,12 +1384,12 @@ function App() {
         selectedId={selectedId}
         width={workspaceSidebarWidth}
         onCloseSession={closeManagedSession}
-        onCreateInWorkspace={(path) => createSessionInWorkspace(path).then(() => undefined)}
-        onNewSession={() => setNewSessionDialogOpen(true)}
+        onCreateInWorkspace={handleCreateInWorkspace}
+        onNewSession={openNewSession}
         onOpenSession={handleOpenSessionRow}
         onReloadSession={handleReloadSession}
-        onError={(cause) => showToast('error', messageOf(cause))}
-        onOpenSettings={() => setSettingsOpen(true)}
+        onError={handleWorkspaceError}
+        onOpenSettings={openSettings}
         onRenameSession={renameManagedSession}
         onToggleWorkspaceCollapsed={toggleWorkspaceCollapsed}
         onResize={updateWorkspaceSidebarWidth}
@@ -1401,13 +1425,13 @@ function App() {
             <>
               {(snapshotSessionId === selectedSession.id || loadingPhase === 'exiting') && (
                 <>
-                  <Conversation
+                  <LiveConversation
                     activity={displayedActivity}
                     agentName={selectedSession.activeAgent}
                     agentTurnRunning={agentTurnRunning}
                     conversationView={conversationView}
                     key={selectedSession.id}
-                    liveMessages={liveMessages}
+                    stream={stream}
                     messages={snapshot.messages}
                     navigationRequest={conversationNavigation}
                     onError={handleConversationError}
@@ -1418,7 +1442,6 @@ function App() {
                     workingDirectory={selectedSession.cwd}
                     sessionId={selectedSession.id}
                     toolDurations={observedToolDurations}
-                    toolExecutions={toolExecutions}
                   />
                   <div className={`chat-detail-control ${conversationView}`}>
                     <button
@@ -1514,7 +1537,7 @@ function App() {
                       agentOptionsLoading={Boolean(agentOptionsLoading[selectedSession.id])}
                       selectedAgent={selectedSession.activeAgent ?? ''}
                       onAgentChange={handleComposerAgentChange}
-                      onRequestAgentOptions={() => fetchAgentOptions(selectedSession.id)}
+                      onRequestAgentOptions={requestAgentOptions}
                       onCommand={handleComposerCommand}
                       commands={snapshot.commands}
                       agentLoading={snapshotSessionId !== selectedSession.id}
@@ -1537,7 +1560,7 @@ function App() {
                       dictation={dictation}
                       transcriptionStatus={transcriptionStatus}
                       onTranscribe={handleTranscription}
-                      onOpenDictationSetup={() => setDictationSetupOpen(true)}
+                      onOpenDictationSetup={openDictationSetup}
                       onSavePrompt={handleSavePrompt}
                       onError={handleConversationError}
                       requestedSelect={requestedSelect}

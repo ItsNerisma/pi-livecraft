@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { advanceEventSequence } from '../src/features/conversation/event-sequence.ts'
+import { createConversationStream } from '../src/features/conversation/conversation-stream.ts'
 import {
   createLiveFlushScheduler,
   liveMessageFlushIntervalMs,
@@ -63,6 +64,74 @@ test('cancels a pending streamed flush and allows a later one', () => {
   scheduler.schedule(flush)
   runAll()
   assert.equal(flushes, 1)
+})
+
+test('publishes the latest text and tool output together without losing pending deltas', () => {
+  const { timer, delays, runAll } = fakeTimers()
+  const stream = createConversationStream(timer)
+  const initial = stream.getSnapshot()
+  let frames = 0
+  const unsubscribe = stream.subscribe(() => frames++)
+  const live = { id: 'm', message: { content: 'first' }, streaming: true }
+  stream.setMessages([live])
+  stream.schedule()
+  stream.updateTools(() => [{ id: 'tool', name: 'read', args: {}, status: 'running' }])
+  stream.schedule()
+  stream.setMessages([{ ...stream.messages[0], message: { content: 'first second' } }])
+  stream.schedule()
+  assert.equal(stream.getSnapshot(), initial)
+  assert.deepEqual(delays(), [16])
+  runAll()
+  assert.equal(frames, 1)
+  assert.equal(stream.getSnapshot().liveMessages[0].message.content, 'first second')
+  const tools = stream.getAnalysisTools()
+  assert.equal(tools[0].id, 'tool')
+
+  stream.setMessages([{ ...live, streaming: false }])
+  stream.schedule()
+  stream.flush()
+  assert.equal(stream.getAnalysisTools(), tools)
+  assert.equal(stream.getSnapshot().liveMessages[0].streaming, false)
+  assert.deepEqual(delays(), [])
+  stream.flush()
+  assert.equal(frames, 2)
+  unsubscribe()
+  stream.reset()
+  assert.equal(frames, 2)
+})
+
+test('partial tool output refreshes the thread but not session analysis', () => {
+  const { timer } = fakeTimers()
+  const stream = createConversationStream(timer)
+  const tool = { id: 'tool', name: 'bash', args: {}, status: 'running' as const }
+  stream.updateTools(() => [tool])
+  stream.flush()
+  const before = stream.getAnalysisTools()
+  const partialResult = { toolCallId: 'tool', toolName: 'bash', isError: false, content: 'log' }
+  stream.updateTools(() => [{ ...tool, partialResult }])
+  stream.flush()
+  assert.equal(stream.getSnapshot().toolExecutions[0].partialResult, partialResult)
+  assert.equal(stream.getAnalysisTools(), before)
+  stream.updateTools(() => [{ ...tool, result: partialResult }])
+  stream.flush()
+  assert.equal(stream.getAnalysisTools()[0].result, partialResult)
+})
+
+test('session reset cancels any unpublished data and unmount stops the timer', () => {
+  const { timer, delays, runAll } = fakeTimers()
+  const stream = createConversationStream(timer)
+  const live = { id: 'm', message: { content: 'old' }, streaming: true }
+  stream.setMessages([live])
+  stream.updateTools(() => [{ id: 't', name: 'read', args: {}, status: 'running' }])
+  stream.schedule()
+  stream.reset()
+  runAll()
+  assert.deepEqual(stream.getSnapshot(), { liveMessages: [], toolExecutions: [] })
+  assert.deepEqual(stream.messages, [])
+  stream.setMessages([live])
+  stream.schedule()
+  stream.cancel()
+  assert.deepEqual(delays(), [])
 })
 
 function fakeTimers() {

@@ -252,8 +252,13 @@ export async function renameSession(
   })
 }
 
-export async function getSnapshot(sessionId: string): Promise<SessionSnapshot> {
-  return request<SessionSnapshot>(`/api/sessions/${encodeURIComponent(sessionId)}/snapshot`)
+export async function getSnapshot(
+  sessionId: string,
+  signal?: AbortSignal,
+): Promise<SessionSnapshot> {
+  return request<SessionSnapshot>(`/api/sessions/${encodeURIComponent(sessionId)}/snapshot`, {
+    signal,
+  })
 }
 
 export async function getQuotas(): Promise<QuotaSnapshot> {

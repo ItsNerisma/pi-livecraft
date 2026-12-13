@@ -1,4 +1,5 @@
 import {
+  memo,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -53,7 +54,7 @@ interface WorkspaceSidebarProps {
 }
 
 /** Displays one collapsible section per workspace and its recent Pi sessions. */
-export function WorkspaceSidebar({
+export const WorkspaceSidebar = memo(function WorkspaceSidebar({
   collapsed,
   collapsedWorkspacePaths,
   compactingSessionIds,
@@ -602,7 +603,7 @@ export function WorkspaceSidebar({
       )}
     </aside>
   )
-}
+})
 
 function rootSessionIndex(
   roots: readonly WorkspaceSessionNode[],
