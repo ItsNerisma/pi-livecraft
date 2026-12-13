@@ -3,12 +3,75 @@ import test from 'node:test'
 import {
   assistantTurnParts,
   conversationMessageEntries,
+  indexConversationHistory,
+  reconcileLiveMessages,
+  renderedConversationEntries,
   sameAssistantMessage,
   sameMessage,
   settleLiveMessage,
   shareHistoryMessages,
   startLiveAssistantMessage,
 } from '../src/features/conversation/message-reconciliation.ts'
+
+test('skips serialization outside matching timestamps and reuses the mounted history', () => {
+  let serialized = 0
+  const content = [{
+    toJSON: () => {
+      serialized++
+      return 'heavy'
+    },
+  }]
+  const messages = [
+    { role: 'assistant', timestamp: 1, content },
+    { role: 'assistant', timestamp: 2, content: 'visible' },
+  ]
+  const history = indexConversationHistory(messages)
+  const live = {
+    id: 'active',
+    streaming: true,
+    message: { role: 'assistant', timestamp: 3, content: 'next' },
+  }
+  const result = reconcileLiveMessages(history, [live])
+  const rows = renderedConversationEntries(history.entries, result, 1)
+  assert.equal(rows[0], history.entries[1])
+  assert.equal(rows[1].key, 'active')
+  assert.equal(rows.length, 2)
+  assert.equal(serialized, 0)
+})
+
+test('rejects different undated text before comparing serialized metadata', () => {
+  const metadata = { toJSON: () => assert.fail('unrelated content was serialized') }
+  const left = { role: 'assistant', content: [{ type: 'text', text: 'old', metadata }] }
+  const right = { role: 'assistant', content: [{ type: 'text', text: 'new', metadata }] }
+  assert.equal(sameAssistantMessage(left, right), false)
+  const block = { type: 'text', text: 'same' }
+  assert.equal(
+    sameAssistantMessage(
+      { role: 'assistant', content: [{ ...block, extra: 1 }] },
+      { role: 'assistant', content: [{ ...block, extra: 2 }] },
+    ),
+    false,
+  )
+})
+
+test('matches undated and same-time assistants by content in original order', () => {
+  const dated = { role: 'assistant', timestamp: 10, content: 'one' }
+  const undated = { role: 'assistant', content: 'one' }
+  const other = { ...dated, content: 'two' }
+  const history = [undated, other, dated, { ...dated, timestamp: 11 }]
+  const live = [dated, dated, undated, other, dated].map((message, index) => ({
+    id: `m${index}`,
+    message,
+    streaming: false,
+  }))
+  assert.deepEqual(conversationMessageEntries(history, live).map(({ key }) => key), [
+    'm0',
+    'm3',
+    'm1',
+    'm2',
+    'm4',
+  ])
+})
 
 test('keeps each streamed assistant message before its tool calls', () => {
   const turns = [

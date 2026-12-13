@@ -15,7 +15,9 @@ import type { Activity } from './activity.ts'
 import { turnUsageByMessage } from './message-usage.ts'
 import {
   assistantTurnParts,
-  conversationMessageEntries,
+  indexConversationHistory,
+  reconcileLiveMessages,
+  renderedConversationEntries,
   type LiveMessage,
 } from './message-reconciliation.ts'
 import { toolCallsInMessage, toolResultInMessage, type ToolExecution } from './tool-protocol.ts'
@@ -51,6 +53,7 @@ interface ThreadNavigation {
 
 /** Gives the browser time to start native wheel, key, or touch scrolling. */
 const upwardScrollIntentWindowMs = 200
+const noLiveToolCalls: ReadonlySet<string> = new Set()
 
 /** Assembles history, the live stream, and tool executions according to the selected detail level. */
 export function Conversation(
@@ -93,16 +96,14 @@ export function Conversation(
   const showToolCalls = conversationView !== 'simple'
   const semiDetailed = conversationView === 'semi-detailed'
   const allMessages = messages
-  const messageEntries = useMemo(() => conversationMessageEntries(allMessages, liveMessages), [
-    allMessages,
-    liveMessages,
-  ])
-  const lastUserEntry = [...messageEntries].reverse().find(({ message }) => message.role === 'user')
-  const lastUserHistoryIndex = lastUserEntry?.source === 'history'
-    ? lastUserEntry.historyIndex
-    : lastUserEntry
-    ? allMessages.length
-    : -1
+  const history = useMemo(() => indexConversationHistory(allMessages), [allMessages])
+  const live = useMemo(() => reconcileLiveMessages(history, liveMessages), [history, liveMessages])
+  const lastUserIndex = useMemo(
+    () => allMessages.findLastIndex((message) => message.role === 'user'),
+    [allMessages],
+  )
+  const hasPendingUser = live.pending.some(({ message }) => message.role === 'user')
+  const lastUserHistoryIndex = hasPendingUser ? allMessages.length : lastUserIndex
   const { visibleMessages, toolHistoryIndexes, resultsByCallId } = useMemo(
     () => {
       const visible = allMessages.filter(isVisibleConversationMessage)
@@ -126,14 +127,25 @@ export function Conversation(
     () => new Map(toolExecutions.map((execution) => [execution.id, execution])),
     [toolExecutions],
   )
+  const liveToolCallIds = useMemo(() => {
+    const ids = new Set<string>()
+    for (const { message } of live.pending) {
+      for (const call of toolCallsInMessage(message)) ids.add(call.id)
+    }
+    return ids.size ? ids : noLiveToolCalls
+  }, [live.pending])
+  const historyPlans = useMemo(() => {
+    const plans = new Map<string, PlanState>()
+    for (const [id, result] of resultsByCallId) {
+      const plan = completedPlanFromToolResult(result)
+      if (plan) plans.set(id, plan)
+    }
+    return plans
+  }, [resultsByCallId])
   const completedPlansByCallId = useMemo(() => {
     const plans = new Map<string, PlanState>()
-    for (const { message } of messageEntries) {
-      for (const call of toolCallsInMessage(message)) {
-        const result = resultsByCallId.get(call.id) ?? executionsByCallId.get(call.id)?.result
-        const plan = completedPlanFromToolResult(result)
-        if (plan) plans.set(call.id, plan)
-      }
+    for (const [id, plan] of historyPlans) {
+      if (toolHistoryIndexes.has(id) || liveToolCallIds.has(id)) plans.set(id, plan)
     }
     for (const execution of toolExecutions) {
       if (plans.has(execution.id)) continue
@@ -141,7 +153,7 @@ export function Conversation(
       if (plan) plans.set(execution.id, plan)
     }
     return plans
-  }, [executionsByCallId, messageEntries, resultsByCallId, toolExecutions])
+  }, [historyPlans, liveToolCallIds, toolHistoryIndexes, toolExecutions])
   const completedPlanPayloads = useMemo(
     () => new Set([...completedPlansByCallId.values()].map(({ plan }) => JSON.stringify(plan))),
     [completedPlansByCallId],
@@ -157,22 +169,17 @@ export function Conversation(
       ]),
     [resultsByCallId, toolExecutions],
   )
-  const { usagesByMessage, turnNumbers } = useMemo(
+  const { usagesByMessage, turnNumbers, lastUsageIndex } = useMemo(
     () => {
       const usagesByMessage = turnUsageByMessage(allMessages, resolvedCallIds)
       const turnNumbers = new Map<number, number>()
-      let turnNum = 0
-      for (const idx of [...usagesByMessage.keys()].sort((a, b) => a - b)) {
-        turnNumbers.set(idx, ++turnNum)
-      }
-      return { usagesByMessage, turnNumbers }
+      const indexes = [...usagesByMessage.keys()].sort((a, b) => a - b)
+      indexes.forEach((index, i) => turnNumbers.set(index, i + 1))
+      return { usagesByMessage, turnNumbers, lastUsageIndex: indexes.at(-1) ?? -1 }
     },
     [allMessages, resolvedCallIds],
   )
-  const currentTurnUsageIndex = Math.max(
-    -1,
-    ...[...usagesByMessage.keys()].filter((index) => index > lastUserHistoryIndex),
-  )
+  const currentTurnUsageIndex = lastUsageIndex > lastUserHistoryIndex ? lastUsageIndex : -1
   const plansByUsageIndex = useMemo(
     () => plansByTurnUsage(allMessages, new Set(usagesByMessage.keys())),
     [allMessages, usagesByMessage],
@@ -185,29 +192,19 @@ export function Conversation(
   useEffect(() => {
     setRetainedPlans((current) => mergePlanHistory(current, plansByUsageIndex))
   }, [plansByUsageIndex])
-  const liveToolCallIds = useMemo(
-    () =>
-      new Set(
-        liveMessages
-          .flatMap(({ message }) => toolCallsInMessage(message))
-          .map((call) => call.id),
-      ),
-    [liveMessages],
-  )
-  const railAnchors = useMemo(() => userMessageAnchors(messageEntries), [messageEntries])
+  const historyAnchors = useMemo(() => userMessageAnchors(history.entries), [history])
+  const railAnchors = hasPendingUser
+    ? historyAnchors.concat(userMessageAnchors(live.pending))
+    : historyAnchors
   const [readingFrom, setReadingFrom] = useState<number>()
   const renderedHistoryStart = useMemo(
     () => conversationWindowStart(allMessages, readingFrom),
     [allMessages, readingFrom],
   )
   const renderedMessageEntries = useMemo(
-    () =>
-      messageEntries.filter((entry) =>
-        entry.source === 'live' || entry.historyIndex >= renderedHistoryStart
-      ),
-    [messageEntries, renderedHistoryStart],
+    () => renderedConversationEntries(history.entries, live, renderedHistoryStart),
+    [history, live, renderedHistoryStart],
   )
-  const visibleLiveMessages = messageEntries.filter((entry) => entry.source === 'live')
   const conversationRef = useRef<HTMLDivElement>(null)
   const conversationContentRef = useRef<HTMLDivElement>(null)
   const prependAnchorRef = useRef<{ element: HTMLElement; top: number } | undefined>(undefined)
@@ -656,7 +653,7 @@ export function Conversation(
               </span>
             </article>
           ))}
-          {visibleMessages.length === 0 && visibleLiveMessages.length === 0 && pendingSteering
+          {visibleMessages.length === 0 && live.pending.length === 0 && pendingSteering
                 .length === 0
             && (
               <div className='empty-conversation'>

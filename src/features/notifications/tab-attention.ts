@@ -17,8 +17,8 @@ function iconLinks(): HTMLLinkElement[] {
   return [...document.querySelectorAll<HTMLLinkElement>('link[rel~="icon"]')]
 }
 
-/** Composed badges keyed by source favicon and ring colour, so one data URL serves a whole theme. */
-const composedHrefs = new Map<string, Promise<string | undefined>>()
+/** Reuse the current badge without retaining every colour tried in the theme preview. */
+let badge: { key: string; href: Promise<string | undefined> } | undefined
 /** The unbadged favicon of the active theme, recorded by {@link setBaseFavicon}. */
 let baseHref = defaultFaviconHref
 let attentionActive = false
@@ -65,11 +65,8 @@ async function composeAttentionFavicon(
 function attentionHrefFor(sourceHref: string): Promise<string | undefined> {
   const ringColor = badgeRingColor()
   const key = `${ringColor}\n${sourceHref}`
-  const cached = composedHrefs.get(key)
-  if (cached) return cached
-  const composed = composeAttentionFavicon(sourceHref, ringColor)
-  composedHrefs.set(key, composed)
-  return composed
+  if (badge?.key !== key) badge = { key, href: composeAttentionFavicon(sourceHref, ringColor) }
+  return badge.href
 }
 
 /** Points every icon link at `href` and supersedes any composition still in flight. */

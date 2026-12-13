@@ -25,6 +25,8 @@ If the session is renamed elsewhere in Livecraft, the linked task follows the ne
 
 `TodoWidget` owns loading, editing, drag ordering, the local input draft, and session links. All task-list reads and writes pass through `src/api.ts` to the [todos backend capability](/server/features/todos/README.md).
 
+The rail badge and widget share the current workspace's request and list. Switching workspaces evicts the previous list, so returning to a workspace fetches its saved tasks again. A late read cannot overwrite a newer save or another workspace's cache.
+
 The backend validates and atomically stores each ordered list by canonical workspace path. Stable identifiers preserve task and session links across edits. The unsaved input draft stays in browser `localStorage` under a workspace-specific key.
 
-Focused coverage: `test/todo-order.test.ts` and `test/todo-store.test.ts`.
+Focused coverage: `test/todo-cache.test.ts`, `test/todo-order.test.ts` and `test/todo-store.test.ts`.

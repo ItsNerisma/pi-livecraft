@@ -2,7 +2,7 @@
 
 `useConversationRuntime` owns state for the selected Pi conversation: snapshots, streamed messages, steering queue reconciliation, activity, tool execution updates, observed durations, event sequences, replay of snapshot `liveEvents`, and the committed plan read from `update_plan` results (see [plan](/src/features/plan/README.md)). It rejects stale snapshot responses and updates streamed assistant state every 16 ms through `live-flush-scheduler.ts`; live assistant answers paint their first Markdown chunk immediately and throttle later updates to about 33 ms. The active thinking block streams as plain text with line breaks. It switches to Markdown when the next content part arrives or the message settles. History Markdown remains eagerly parsed for mounted batches.
 
-The runtime replays snapshot events without storing the replay buffer in React state. Matched, settled live messages share their payload with history and retain their React keys. Once the snapshot contains both a tool call and its result, the runtime releases the completed live execution, including partial output.
+The thread indexes each snapshot by user text and assistant timestamp. It compares assistant content only for possible matches, including messages without timestamps, and never caches the serialized content. Stream updates reconcile live messages against this index and materialize only the mounted history range. The runtime replays snapshot events without storing the replay buffer in React state. Matched, settled live messages share their payload with history and retain their React keys. Once the snapshot contains both a tool call and its result, the runtime releases the completed live execution, including partial output.
 
 A missed `agent_settled` (backend or manager down for a moment) would otherwise keep the turn stuck as running, so snapshots fetched after the newest applied agent event also reconcile that turn from Pi's state; `agent-turn.ts` reads and gates that adoption.
 
@@ -46,7 +46,7 @@ While following live output, the thread keeps only a recent batch of history mou
 
 `UserMessageRail.tsx` renders marks in the thread gutter, one per user prompt. Hovering previews the prompt text and its send time through the shared `Tooltip`; clicking scrolls the thread back to that message and highlights it.
 
-`user-message-anchors.ts` derives the marks from the reconciled thread entries, so prompts that only carry attachments are labelled instead of dropped. History prompts are addressed by their rendered index (`[data-message-index]`); prompts Pi has not reported yet stay addressable by streamed key (`[data-message-key]`). Both paths reuse the navigation that session-analysis targets already use, which mounts missing history, suspends auto-scroll, and resumes it only when the user returns to the bottom.
+`user-message-anchors.ts` derives history marks once per snapshot and appends unmatched live prompts, so prompts that only carry attachments are labelled instead of dropped. History prompts are addressed by their rendered index (`[data-message-index]`); prompts Pi has not reported yet stay addressable by streamed key (`[data-message-key]`). Both paths reuse the navigation that session-analysis targets already use, which mounts missing history, suspends auto-scroll, and resumes it only when the user returns to the bottom.
 
 The rail renders as soon as the thread holds a user prompt, and stays hidden below 900px, where the message column no longer leaves a gutter.
 

@@ -1,3 +1,4 @@
+import { isObject } from '../../../shared/is-object.ts'
 import type { JsonObject } from '../../../shared/types.ts'
 import { messageText } from './message-display.ts'
 import { toolCallsInMessage, type ToolCall } from './tool-protocol.ts'
@@ -43,9 +44,25 @@ export function sameAssistantMessage(left: JsonObject, right: JsonObject): boole
     typeof left.timestamp === 'number' && typeof right.timestamp === 'number'
     && left.timestamp !== right.timestamp
   ) return false
-  const leftContent = assistantContentKey(left)
-  const rightContent = assistantContentKey(right)
-  return leftContent !== null && rightContent !== null && leftContent === rightContent
+  const a = left.content ?? left.output
+  const b = right.content ?? right.output
+  if (a === undefined || b === undefined) return false
+  if (a === b) return true
+  if (typeof a === 'string' || typeof b === 'string') return false
+  // Without a timestamp, reject unrelated blocks before serializing either payload.
+  if (Array.isArray(a) && Array.isArray(b)) {
+    if (a.length !== b.length) return false
+    for (let i = a.length - 1; i >= 0; i--) {
+      const x = a[i]
+      const y = b[i]
+      if (!isObject(x) || !isObject(y)) continue
+      if (x.type !== y.type) return false
+      if (x.type === 'text' && x.text !== y.text) return false
+      if (x.type === 'thinking' && x.thinking !== y.thinking) return false
+      if (x.type === 'toolCall' && x.id !== y.id) return false
+    }
+  }
+  return JSON.stringify(a) === JSON.stringify(b)
 }
 
 /** Extracts the concatenated text from a user message's content, or null when no text is present. */
@@ -54,53 +71,89 @@ function extractUserText(message: JsonObject): string | null {
   return messageText(message.content) || null
 }
 
-/**
- * Comparison keys by message object.
- *
- * The thread recomputes reconciliation on every streamed flush while history objects stay
- * identical between snapshots, and a key serializes a whole message content. Messages are
- * treated as immutable throughout the frontend, so an object's key never changes.
- */
-const matchKeys = new WeakMap<JsonObject, string | null>()
-
-/** Returns a stable comparison key without reserializing the same message on every flush. */
-function messageMatchKey(message: JsonObject): string | null {
-  if (matchKeys.has(message)) return matchKeys.get(message) ?? null
-  const key = computeMatchKey(message)
-  matchKeys.set(message, key)
-  return key
-}
-
-/** Derives the key that pairs a message with its counterpart in the other source. */
-function computeMatchKey(message: JsonObject): string | null {
-  const userText = extractUserText(message)
-  if (userText !== null) return `user\u0000${userText}`
-  const assistantContent = assistantContentKey(message)
-  return assistantContent === null ? null : `assistant\u0000${assistantContent}`
-}
-
-function assistantContentKey(message: JsonObject): string | null {
-  if (message.role !== 'assistant') return null
-  const content = message.content ?? message.output
-  if (content === undefined) return null
-  return JSON.stringify(content) ?? null
-}
-
-/** Checks the non-content part of a match after both messages share an index key. */
-function sameIndexedMessage(left: JsonObject, right: JsonObject): boolean {
-  if (left.role === 'user' && right.role === 'user') return extractUserText(left) !== null
-  if (left.role !== 'assistant' || right.role !== 'assistant') return false
-  return !(
-    typeof left.timestamp === 'number' && typeof right.timestamp === 'number'
-    && left.timestamp !== right.timestamp
-  )
-}
-
-/** Matches messages so optimistic users reconcile with history and assistants retain their identity. */
+/** Optimistic users match by text because Pi assigns the authoritative timestamp. */
 export function sameMessage(left: JsonObject, right: JsonObject): boolean {
-  const leftKey = messageMatchKey(left)
-  return leftKey !== null && leftKey === messageMatchKey(right)
-    && sameIndexedMessage(left, right)
+  if (left.role === 'assistant') return sameAssistantMessage(left, right)
+  const text = extractUserText(left)
+  return text !== null && text === extractUserText(right)
+}
+
+type HistoryEntry = Extract<ConversationMessageEntry, { source: 'history' }>
+type LiveEntry = Extract<ConversationMessageEntry, { source: 'live' }>
+
+/** Index once per snapshot, without retaining serialized copies of assistant content. */
+export function indexConversationHistory(messages: JsonObject[]) {
+  const users = new Map<string, number[]>()
+  const assistants = new Map<number, number[]>()
+  const undated: number[] = []
+  const entries = messages.map((message, historyIndex): HistoryEntry => {
+    const text = extractUserText(message)
+    if (text !== null) {
+      const indexes = users.get(text) ?? []
+      indexes.push(historyIndex)
+      users.set(text, indexes)
+    } else if (message.role === 'assistant') {
+      if (typeof message.timestamp === 'number') {
+        const indexes = assistants.get(message.timestamp) ?? []
+        indexes.push(historyIndex)
+        assistants.set(message.timestamp, indexes)
+      } else undated.push(historyIndex)
+    }
+    return {
+      key: `history-${String(message.timestamp ?? '')}-${historyIndex}`,
+      message,
+      source: 'history',
+      historyIndex,
+    }
+  })
+  return { entries, users, assistants, undated }
+}
+
+/** Pair duplicates in arrival order. A missing timestamp on either side is a wildcard. */
+export function reconcileLiveMessages(
+  history: ReturnType<typeof indexConversationHistory>,
+  liveMessages: LiveMessage[],
+) {
+  const matched = new Map<number, string>()
+  const pending: LiveEntry[] = []
+  for (const { id, message, streaming } of liveMessages) {
+    let index: number | undefined
+    if (message.role === 'assistant') {
+      const matches = (i: number) =>
+        !matched.has(i)
+        && sameAssistantMessage(history.entries[i].message, message)
+      if (typeof message.timestamp === 'number') {
+        index = history.assistants.get(message.timestamp)?.find(matches)
+        const earlier = history.undated.find((i) =>
+          (index === undefined || i < index) && matches(i)
+        )
+        index = earlier ?? index
+      } else {
+        const entry = history.entries.find(({ historyIndex }) => matches(historyIndex))
+        index = entry?.historyIndex
+      }
+    } else {
+      const text = extractUserText(message)
+      if (text !== null) index = history.users.get(text)?.find((i) => !matched.has(i))
+    }
+    if (index !== undefined) matched.set(index, id)
+    else pending.push({ key: id, message, source: 'live', streaming })
+  }
+  return { matched, pending }
+}
+
+/** Materialize only the mounted suffix while preserving the original history indexes. */
+export function renderedConversationEntries(
+  entries: HistoryEntry[],
+  { matched, pending }: ReturnType<typeof reconcileLiveMessages>,
+  start: number,
+): ConversationMessageEntry[] {
+  const rendered: ConversationMessageEntry[] = []
+  for (let i = start; i < entries.length; i++) {
+    const key = matched.get(i)
+    rendered.push(key === undefined ? entries[i] : { ...entries[i], key })
+  }
+  return rendered.concat(pending)
 }
 
 /** Merges history and streamed messages while retaining each streamed message's React identity. */
@@ -108,43 +161,12 @@ export function conversationMessageEntries(
   historyMessages: JsonObject[],
   liveMessages: LiveMessage[],
 ): ConversationMessageEntry[] {
-  const liveByKey = new Map<string, LiveMessage[]>()
-  for (const live of liveMessages) {
-    const key = messageMatchKey(live.message)
-    if (key === null) continue
-    const bucket = liveByKey.get(key)
-    if (bucket) bucket.push(live)
-    else liveByKey.set(key, [live])
-  }
-  const matchedLiveIds = new Set<string>()
-  const historyEntries = historyMessages.map((message, historyIndex): ConversationMessageEntry => {
-    const key = messageMatchKey(message)
-    const candidates = key === null ? undefined : liveByKey.get(key)
-    const candidateIndex = candidates
-      ?.findIndex((live) => sameIndexedMessage(message, live.message)) ?? -1
-    const live = candidateIndex >= 0 ? candidates?.[candidateIndex] : undefined
-    if (live) {
-      matchedLiveIds.add(live.id)
-      candidates?.splice(candidateIndex, 1)
-    }
-    return {
-      key: live?.id ?? `history-${String(message.timestamp ?? '')}-${historyIndex}`,
-      message,
-      source: 'history',
-      historyIndex,
-    }
-  })
-  return [
-    ...historyEntries,
-    ...liveMessages
-      .filter(({ id }) => !matchedLiveIds.has(id))
-      .map(({ id, message, streaming }) => ({
-        key: id,
-        message,
-        source: 'live' as const,
-        streaming,
-      })),
-  ]
+  const history = indexConversationHistory(historyMessages)
+  return renderedConversationEntries(
+    history.entries,
+    reconcileLiveMessages(history, liveMessages),
+    0,
+  )
 }
 
 /** Share settled payloads with the snapshot while preserving live keys and the active stream index. */

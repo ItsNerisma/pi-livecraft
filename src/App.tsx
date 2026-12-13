@@ -331,12 +331,13 @@ function App() {
       pending
         ?? (current && nextSessions.some(({ id }) => id === current.sessionId) ? current : null)
     )
-    // Resolve stale agent selectors that were missed during an SSE disconnect.
-    // Options are fetched on demand when the user opens the dropdown.
+    // Only pending selectors need deduplication across successive session refreshes.
+    const pendingSelectors = new Set<string>()
     for (const session of nextSessions) {
       for (const request of session.pendingUi) {
         if (!isAgentSelector(request)) continue
         const key = `${session.id}:${request.id}`
+        pendingSelectors.add(key)
         if (agentResponsesSentRef.current.has(key)) continue
         agentResponsesSentRef.current.add(key)
         void sendPiCommand(session.id, {
@@ -349,6 +350,13 @@ function App() {
             showToast('error', messageOf(cause))
           })
       }
+    }
+    for (const key of agentResponsesSentRef.current) {
+      if (!pendingSelectors.has(key)) agentResponsesSentRef.current.delete(key)
+    }
+    const now = Date.now()
+    for (const [id, lastRefresh] of quotaAutoRefreshAtRef.current) {
+      if (quotaRefreshAllowed(lastRefresh, true, now)) quotaAutoRefreshAtRef.current.delete(id)
     }
   }, [showToast])
   const handleWorkspaceSelected = useCallback((): void => {

@@ -36,8 +36,8 @@ theme preview call it on every theme change. While the badge is up a new base re
 live theme change keeps the marker visible and restoring brings back the right icon. Keeping the
 badge on a canvas instead of shipping a second icon file keeps one source of truth: the module
 rasterises the recorded base favicon, draws the badge in its bottom-right corner, and hands the
-result back as a `data:` URL. Compositions are cached per base href and ring colour, and a write
-counter prevents a slower composition from overwriting a newer one.
+result back as a `data:` URL. Only the most recent composition is cached, keyed by base href and
+ring colour. A write counter prevents a slower composition from overwriting a newer one.
 
 The badge ring uses `--on-accent` so the dot stays readable on saturated accents, which fill the
 themed icon. `public/favicon.svg` remains the pre-JavaScript fallback and declares `width`/`height`
