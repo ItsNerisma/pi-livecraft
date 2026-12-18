@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  activeSessionGoal,
   activeSessionMessages,
   LiveSessionEvents,
   visibleSessionMessages,
@@ -195,4 +196,72 @@ test('keeps visible custom messages out of hidden extension context', () => {
       visible,
     ],
   )
+})
+
+test('reads the goal pi-goal persisted on the active branch', () => {
+  const goal = { objective: '  Ship the migration  ', status: 'active' }
+  const entries = [
+    { type: 'custom', id: 'goal-1', parentId: null, customType: 'pi-goal', data: { goal } },
+    {
+      type: 'custom',
+      id: 'goal-2',
+      parentId: 'goal-1',
+      customType: 'pi-goal',
+      data: { goal: { ...goal, status: 'paused' } },
+    },
+    { type: 'message', id: 'user-1', parentId: 'goal-2', message: { role: 'user', content: 'Go' } },
+  ]
+
+  assert.deepEqual(activeSessionGoal(entries, 'user-1'), {
+    objective: 'Ship the migration',
+    status: 'paused',
+  })
+  assert.deepEqual(activeSessionGoal(entries, 'goal-1'), {
+    objective: 'Ship the migration',
+    status: 'active',
+  })
+})
+
+test('hides pi-goal state once the goal is cleared, completed, or on another branch', () => {
+  const goal = { objective: 'Ship the migration', status: 'active' }
+  const entries = [
+    { type: 'custom', id: 'goal-1', parentId: null, customType: 'pi-goal', data: { goal } },
+    {
+      type: 'custom',
+      id: 'cleared',
+      parentId: 'goal-1',
+      customType: 'pi-goal',
+      data: { goal: null, statusBarEnabled: true },
+    },
+    {
+      type: 'custom',
+      id: 'complete',
+      parentId: 'goal-1',
+      customType: 'pi-goal',
+      data: { goal: { ...goal, status: 'complete' } },
+    },
+    {
+      type: 'custom',
+      id: 'blank',
+      parentId: 'goal-1',
+      customType: 'pi-goal',
+      data: { goal: { ...goal, objective: '   ' } },
+    },
+    {
+      type: 'custom',
+      id: 'other',
+      parentId: 'goal-1',
+      customType: 'not-pi-goal',
+      data: { goal },
+    },
+  ]
+
+  assert.equal(activeSessionGoal(entries, 'cleared'), null)
+  assert.equal(activeSessionGoal(entries, 'complete'), null)
+  assert.equal(activeSessionGoal(entries, 'blank'), null)
+  assert.equal(activeSessionGoal(entries, undefined), null)
+  assert.deepEqual(activeSessionGoal(entries, 'other'), {
+    objective: 'Ship the migration',
+    status: 'active',
+  })
 })

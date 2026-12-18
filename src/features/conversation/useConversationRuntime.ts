@@ -38,6 +38,7 @@ import { createLiveFlushScheduler } from './live-flush-scheduler.ts'
 const emptySnapshot: SessionSnapshot = {
   state: null,
   messages: [],
+  goal: null,
   models: [],
   commands: [],
   promptTemplates: [],

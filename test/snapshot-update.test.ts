@@ -15,6 +15,7 @@ function fixture(): SessionSnapshot {
     commands: [{ name: 'compact' }],
     promptTemplates: [],
     state: { isStreaming: true },
+    goal: null,
     stats: null,
     liveEvents: [{ sequence: 1, data: { type: 'agent_start' } }],
   }
@@ -33,6 +34,7 @@ test('snapshot refresh reuses history and catalog, but always updates live state
   const first = await getSnapshot('session')
   assert.deepEqual(first.messages, source.messages)
   source.state = { isStreaming: false }
+  source.goal = { objective: 'Ship the migration', status: 'active' }
   source.liveEvents = []
   const same = await getSnapshot('session', undefined, first)
   assert.equal(same.messages, first.messages)
@@ -40,6 +42,7 @@ test('snapshot refresh reuses history and catalog, but always updates live state
   assert.equal(same.commands, first.commands)
   assert.equal(same.promptTemplates, first.promptTemplates)
   assert.deepEqual(same.state, source.state)
+  assert.deepEqual(same.goal, source.goal)
   assert.deepEqual(same.liveEvents, [])
 
   source.messages.push({ role: 'assistant', content: 'new' })

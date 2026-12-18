@@ -227,9 +227,16 @@ export interface SessionTranscript {
   messages: ConversationMessage[]
 }
 
+/** Goal state pi-goal persisted on the active branch; completed or cleared goals are absent. */
+export interface SessionGoal {
+  objective: string
+  status: 'active' | 'paused' | 'budget_limited'
+}
+
 export interface SessionSnapshot {
   state: JsonObject | null
   messages: ConversationMessage[]
+  goal: SessionGoal | null
   models: JsonObject[]
   commands: JsonObject[]
   promptTemplates: PromptTemplate[]
@@ -239,7 +246,7 @@ export interface SessionSnapshot {
 
 /** Opt-in HTTP snapshot. The client already holds the first `retainedMessages` messages. */
 export interface SessionSnapshotUpdate
-  extends Pick<SessionSnapshot, 'state' | 'stats' | 'liveEvents' | 'messages'>
+  extends Pick<SessionSnapshot, 'state' | 'stats' | 'liveEvents' | 'messages' | 'goal'>
 {
   revision: string
   retainedMessages: number

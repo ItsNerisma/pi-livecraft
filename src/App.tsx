@@ -42,7 +42,7 @@ import type {
 import { isObject } from '../shared/is-object.ts'
 import { Composer } from './features/composer/Composer.tsx'
 import { GoalBanner } from './features/composer/GoalBanner.tsx'
-import { goalCommandAvailable, goalSummary, readGoalState } from './features/composer/goal-mode.ts'
+import { goalCommandAvailable, goalSummary } from './features/composer/goal-mode.ts'
 import { promptDelivery, type MessageBehavior } from './features/composer/composer-utils.ts'
 import { DictationSetupDialog } from './features/composer/DictationSetupDialog.tsx'
 import {
@@ -911,7 +911,7 @@ function App() {
 
   // Selected session and loading state
   const selectedSession = sessions.find((session) => session.id === selectedId)
-  const goal = useMemo(() => readGoalState(snapshot.messages), [snapshot.messages])
+  const goal = snapshot.goal
   const goalAvailable = goalCommandAvailable(snapshot.commands)
   const goalArmed = goalArmedSessionIds.has(selectedId)
   const goalMode = goal !== null || goalArmed

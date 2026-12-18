@@ -266,7 +266,7 @@ export async function getSnapshot(
     { signal, headers: { 'X-Livecraft-Snapshot': previous?.revision ?? 'initial' } },
   )
   // A backend predating incremental reads returns a normal full snapshot.
-  if (!('revision' in update)) return update
+  if (!('revision' in update)) return { ...update, goal: update.goal ?? null }
   const { retainedMessages, catalog, ...snapshot } = update
   if (retainedMessages !== 0 || catalog === null) {
     if (

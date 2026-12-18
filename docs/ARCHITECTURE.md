@@ -48,7 +48,7 @@ Use the [`src/features/` map](/src/features/README.md) to locate frontend owners
 
 `GET /api/sessions/:id/snapshot` still returns a complete `SessionSnapshot` without a request header. The browser opts into `SessionSnapshotUpdate` with `X-Livecraft-Snapshot: initial`, then echoes the opaque `revision` of its last accepted snapshot for that session. Responses are not HTTP-cacheable.
 
-The backend checks the SHA-256 digest of the requested prefix against the current branch, including fork permissions. On a match, `retainedMessages` is the prefix length and `messages` contains only the suffix. Otherwise the backend sends the full history with `retainedMessages: 0`. A separate digest covers models, commands and prompt templates: `catalog: null` reuses the previous lists. State, stats and replay events are always fresh. The backend keeps no per-tab history and still requests the complete entries from Pi.
+The backend checks the SHA-256 digest of the requested prefix against the current branch, including fork permissions. On a match, `retainedMessages` is the prefix length and `messages` contains only the suffix. Otherwise the backend sends the full history with `retainedMessages: 0`. A separate digest covers models, commands and prompt templates: `catalog: null` reuses the previous lists. State, goal, stats and replay events are always fresh. The backend keeps no per-tab history and still requests the complete entries from Pi.
 
 `src/api.ts` reconstructs the full snapshot before the runtime applies it. A backend that ignores the header continues to work through its full response.
 

@@ -33,7 +33,12 @@ import {
   resolveWorkspaceFilePath,
   WorkspaceFileError,
 } from './workspace-file.ts'
-import { activeSessionMessages, LiveSessionEvents, snapshotUpdate } from './session-snapshot.ts'
+import {
+  activeSessionGoal,
+  activeSessionMessages,
+  LiveSessionEvents,
+  snapshotUpdate,
+} from './session-snapshot.ts'
 import { readPiSessionTranscript } from './session-transcript.ts'
 import { loadPromptTemplates, savePromptTemplate } from './prompt-templates.ts'
 import {
@@ -499,13 +504,12 @@ async function route(request: IncomingMessage, response: ServerResponse): Promis
         typeof message.entryId === 'string' ? [message.entryId] : []
       ),
     )
+    const entryList = arrayData(entries, 'entries')
+    const leafId = objectData(entries)?.leafId
     const snapshot: SessionSnapshot = {
       state: objectData(state),
-      messages: activeSessionMessages(
-        arrayData(entries, 'entries'),
-        objectData(entries)?.leafId,
-        forkEntryIds,
-      ),
+      messages: activeSessionMessages(entryList, leafId, forkEntryIds),
+      goal: activeSessionGoal(entryList, leafId),
       models: arrayData(models, 'models'),
       commands: commandList,
       promptTemplates: await loadPromptTemplates(commandList),

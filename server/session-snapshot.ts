@@ -7,6 +7,7 @@ import {
 import type {
   ConversationMessage,
   JsonObject,
+  SessionGoal,
   SessionSnapshot,
   SessionSnapshotUpdate,
 } from '../shared/types.ts'
@@ -90,7 +91,7 @@ export async function snapshotUpdate(
   snapshot: SessionSnapshot,
   revision: string,
 ): Promise<SessionSnapshotUpdate> {
-  const { messages, models, commands, promptTemplates, state, stats, liveEvents } = snapshot
+  const { messages, models, commands, promptTemplates, state, stats, liveEvents, goal } = snapshot
   const catalog = { models, commands, promptTemplates }
   const catalogHash = createHash('sha256').update(JSON.stringify(catalog)).digest('hex')
   const previous = /^(\d{1,10}):([a-f0-9]{64}):([a-f0-9]{64})$/.exec(revision)
@@ -112,11 +113,31 @@ export async function snapshotUpdate(
     state,
     stats,
     liveEvents,
+    goal,
     revision: `${messages.length}:${history.digest('hex')}:${catalogHash}`,
     retainedMessages,
     messages: retainedMessages ? messages.slice(retainedMessages) : messages,
     catalog: catalogHash === previous?.[3] ? null : catalog,
   }
+}
+
+/** Walks the active branch from its leaf back to the root, in transcript order. */
+function activeBranchEntries(entries: JsonObject[], leafId: unknown): JsonObject[] {
+  if (typeof leafId !== 'string') return []
+  const entriesById = new Map(
+    entries.flatMap((entry) => typeof entry.id === 'string' ? [[entry.id, entry] as const] : []),
+  )
+  const branch: JsonObject[] = []
+  const visited = new Set<string>()
+  let id: string | null = leafId
+  while (id && !visited.has(id)) {
+    visited.add(id)
+    const entry = entriesById.get(id)
+    if (!entry) break
+    branch.push(entry)
+    id = typeof entry.parentId === 'string' ? entry.parentId : null
+  }
+  return branch.reverse()
 }
 
 /** Rebuilds the active conversation without dropping messages hidden from Pi by compaction. */
@@ -125,23 +146,34 @@ export function activeSessionMessages(
   leafId: unknown,
   forkEntryIds: ReadonlySet<string> = new Set(),
 ): ConversationMessage[] {
-  if (typeof leafId !== 'string') return []
-  const entriesById = new Map(
-    entries.flatMap((entry) => typeof entry.id === 'string' ? [[entry.id, entry] as const] : []),
-  )
-  const activeEntries: JsonObject[] = []
-  const visited = new Set<string>()
-  let id: string | null = leafId
-  while (id && !visited.has(id)) {
-    visited.add(id)
-    const entry = entriesById.get(id)
-    if (!entry) break
-    activeEntries.push(entry)
-    id = typeof entry.parentId === 'string' ? entry.parentId : null
-  }
   return visibleSessionMessages(
-    activeEntries.reverse().flatMap((entry) => messageFromEntry(entry, forkEntryIds)),
+    activeBranchEntries(entries, leafId).flatMap((entry) => messageFromEntry(entry, forkEntryIds)),
   )
+}
+
+/**
+ * Reads the goal pi-goal persisted on the active branch. Its hidden state entry is appended on every
+ * change, including a clear during a streaming turn, whereas the visible `pi-goal-event` message
+ * can stay queued behind that turn until it is steered into a later run.
+ */
+export function activeSessionGoal(entries: JsonObject[], leafId: unknown): SessionGoal | null {
+  const branch = activeBranchEntries(entries, leafId)
+  for (let index = branch.length - 1; index >= 0; index--) {
+    const entry = branch[index]
+    if (entry.type !== 'custom' || entry.customType !== 'pi-goal') continue
+    const data = isObject(entry.data) ? entry.data : null
+    const goal = data && isObject(data.goal) ? data.goal : null
+    if (!goal) return null
+    const objective = typeof goal.objective === 'string' ? goal.objective.trim() : ''
+    if (!objective || goal.status === 'complete') return null
+    return {
+      objective,
+      status: goal.status === 'paused' ? 'paused' : goal.status === 'budget_limited'
+        ? 'budget_limited'
+        : 'active',
+    }
+  }
+  return null
 }
 
 /** Keeps messages useful to the interface without exposing hidden custom messages. */
