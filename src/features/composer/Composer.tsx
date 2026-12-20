@@ -269,7 +269,8 @@ export const Composer = memo(function Composer({
     pendingCaretRef.current = undefined
     const textarea = textareaRef.current
     if (!textarea) return
-    textarea.focus()
+    // A voice-only interaction should not summon the on-screen keyboard.
+    if (!window.matchMedia('(pointer: coarse)').matches) textarea.focus()
     textarea.setSelectionRange(caret, caret)
   }, [message])
 
@@ -614,6 +615,7 @@ export const Composer = memo(function Composer({
       <textarea
         aria-label='Message'
         disabled={submitting}
+        enterKeyHint='send'
         onPaste={(event) => void handlePaste(event)}
         ref={textareaRef}
         value={message}

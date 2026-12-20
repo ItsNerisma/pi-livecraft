@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { insertTranscript, normalizeLanguage } from '../src/features/composer/composer-utils.ts'
+import {
+  insertTranscript,
+  normalizeLanguage,
+  selectDictationMimeType,
+} from '../src/features/composer/composer-utils.ts'
 
 test('appends a transcript with one separating space', () => {
   assert.deepEqual(insertTranscript('Fix the bug', 'in the composer', 11, 11), {
@@ -47,4 +51,15 @@ test('rejects a language the recogniser cannot use', () => {
   assert.equal(normalizeLanguage('french'), undefined)
   assert.equal(normalizeLanguage('x'), undefined)
   assert.equal(normalizeLanguage(42), undefined)
+})
+
+test('selects a recording format supported by each mobile browser', () => {
+  const pick = (supported: string[]) =>
+    selectDictationMimeType((candidate) => supported.includes(candidate))
+
+  assert.equal(pick(['audio/webm;codecs=opus']), 'audio/webm;codecs=opus')
+  assert.equal(pick(['audio/ogg;codecs=opus']), 'audio/ogg;codecs=opus')
+  assert.equal(pick(['audio/mp4;codecs=mp4a.40.2']), 'audio/mp4;codecs=mp4a.40.2')
+  assert.equal(pick(['audio/mp4']), 'audio/mp4')
+  assert.equal(pick([]), undefined)
 })

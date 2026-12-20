@@ -12,6 +12,10 @@ server/backend.ts ─── JSON Lines over local TCP ──▶ server/manager.t
                                              server/manager-supervisor.ts
 ```
 
+## Development access
+
+`vite.config.ts` keeps Vite on loopback. With a configured mkcert authority and one selected private IPv4 address, `server/dev/mobile-setup.ts` prepares HTTPS credentials outside the checkout. `server/dev/mobile-gateway.ts` binds a second HTTPS listener only on that address. It checks the source subnet, host, origin and HTTP Basic credentials before passing requests or HMR upgrades to Vite. Its `/api` proxy includes SSE. Never bind Vite directly to the LAN. The backend, manager, production build and `npm start` remain local. See [phone setup](/README.md#use-your-phone-on-the-same-wi-fi).
+
 ## Frontend
 
 `src/App.tsx` remains the cross-cutting orchestrator: it receives the SSE stream, applies effects that span features (dialogs, Git, quotas, notifications, and manager state), and connects the panels. Workspace sections and session lifecycle belong to `useWorkspaceSessions`; selected-conversation snapshots, replay, streaming, and tool execution state belong to `useConversationRuntime`. The active workspace follows the selected session, so workspace-dependent features always read the directory of what is on screen. Area-specific logic and rendering live in `src/features/`:

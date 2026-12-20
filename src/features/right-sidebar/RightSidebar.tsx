@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
@@ -46,7 +47,10 @@ export function RightSidebar({
   compactingSessionIds,
   completedSessionIds,
   currentQuotaProvider,
+  mobile,
+  mobileOpen,
   onAnalysisNavigate,
+  onMobileClose,
   onResize,
   snapshot,
   quotas,
@@ -74,7 +78,10 @@ export function RightSidebar({
   compactingSessionIds: ReadonlySet<string>
   completedSessionIds: ReadonlySet<string>
   currentQuotaProvider: QuotaProvider | undefined
+  mobile: boolean
+  mobileOpen: boolean
   onAnalysisNavigate: (target: SessionAnalysisTarget) => void
+  onMobileClose: () => void
   onResize: (width: number) => void
   snapshot: GitSnapshot | null
   quotas: QuotaSnapshot | null
@@ -96,7 +103,12 @@ export function RightSidebar({
   sessions: SessionSummary[]
 }) {
   const [todoOpenCount, setTodoOpenCount] = useState<number | null>(null)
+  const mobileCloseRef = useRef<HTMLButtonElement>(null)
   const hasChanges = snapshot ? snapshot.files.length > 0 : false
+
+  useEffect(() => {
+    if (mobile && mobileOpen) mobileCloseRef.current?.focus()
+  }, [mobile, mobileOpen])
 
   useEffect(() => {
     if (activeWidget === 'todo') return
@@ -156,7 +168,28 @@ export function RightSidebar({
   }
 
   return (
-    <aside className='right-sidebar' aria-label='Workspace tools'>
+    <aside
+      aria-label='Workspace tools'
+      className={`right-sidebar${mobile ? ' mobile-drawer' : ''}${
+        mobile && !mobileOpen ? ' mobile-hidden' : ''
+      }`}
+      id='workspace-tools'
+      inert={mobile && !mobileOpen}
+    >
+      {mobile && (
+        <div className='right-sidebar-mobile-header'>
+          <strong>Workspace tools</strong>
+          <button
+            aria-label='Close workspace tools'
+            className='right-sidebar-mobile-close'
+            onClick={onMobileClose}
+            ref={mobileCloseRef}
+            type='button'
+          >
+            <span aria-hidden='true'>✕</span>
+          </button>
+        </div>
+      )}
       {!collapsed && (
         <div className='right-sidebar-panel'>
           <div
@@ -314,7 +347,10 @@ export function RightSidebar({
               aria-label={action.label}
               className='rail-tab'
               disabled={action.disabled}
-              onClick={action.onClick}
+              onClick={() => {
+                action.onClick()
+                if (mobile) onMobileClose()
+              }}
               type='button'
             >
               {action.icon}

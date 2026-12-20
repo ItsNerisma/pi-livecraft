@@ -79,7 +79,20 @@ pi-livecraft
 
 WSL/Linux and native Windows have separate global npm paths: run `npm link` from a checkout visible to each environment. The command always runs this repository's `npm run dev`.
 
-Open [http://127.0.0.1:5173](http://127.0.0.1:5173) and you should see Livecraft.
+Open the local URL printed by Vite. Without the HTTPS setup below, it is usually [http://127.0.0.1:5173](http://127.0.0.1:5173).
+
+### Use your phone on the same Wi-Fi
+
+Keep the computer awake and run the same `npm run dev` command. The phone records audio, and the computer runs Whisper and Pi. Browsers require a trusted HTTPS connection for microphone access.
+
+1. Install [mkcert](https://github.com/FiloSottile/mkcert) on the computer and run `mkcert -install` once. For a terminal QR code, make `qrencode` or `qrcode-terminal` available on your PATH.
+2. Run `mkcert -CAROOT` to locate the authority. Transfer **only `rootCA.pem`** to your phone over a trusted channel, install it as a CA and enable trust for it. Never transfer `rootCA-key.pem`. Trusting this CA allows it to certify any site, so protect its private key.
+3. Run `npm run dev`. Open the printed mobile URL or scan its QR code. Sign in as `livecraft` with the generated password in `~/.pi-livecraft/https/password` on the computer. Anyone with access can control Pi. The QR code contains only the URL.
+4. Open an existing session or type a project path. Native dialogs and terminals still open on the computer. Allow the browser to use the microphone when prompted.
+
+With a configured mkcert authority, development HTTPS starts automatically on a single private IPv4 address and accepts authenticated clients on that subnet. Set `PI_LIVECRAFT_LAN_IP` to the computer's Wi-Fi IPv4 address if detection is ambiguous, or to `off` to stay local, especially on other networks. Missing prerequisites keep Livecraft local. The phone needs a route to the computer's port; guest Wi-Fi isolation, a firewall or WSL's virtual network can prevent this.
+
+The development certificate is reused until renewal or an address change. Browser preferences and unsent drafts are separate for each browser, address, port and protocol. Changing from HTTP to HTTPS does not move them. Pi sessions stay on the computer.
 
 ## What is already in the box
 

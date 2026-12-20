@@ -1111,3 +1111,177 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Touch targets and narrow layouts keep dictation and send within thumb reach on phones. */
+@media (max-width: 700px), (pointer: coarse) {
+  .composer textarea {
+    font-size: 16px;
+    scroll-margin-bottom: 12px;
+  }
+  .composer button,
+  .composer-select,
+  .composer-select-content button,
+  .goal-banner button,
+  .dictation-setup-modal button {
+    touch-action: manipulation;
+  }
+  .composer .icon-button {
+    width: 44px;
+    height: 44px;
+    border-radius: 10px;
+  }
+  .composer .icon-button svg {
+    width: 18px;
+    height: 18px;
+  }
+  .composer .icon-button.dictation svg {
+    width: 20px;
+    height: 20px;
+  }
+  .composer .icon-button.danger svg {
+    width: 15px;
+    height: 15px;
+  }
+  .composer .composer-select,
+  .composer .goal-toggle {
+    height: 44px;
+    padding-inline: 10px;
+    font-size: 12px;
+  }
+  .composer-actions {
+    gap: 8px;
+  }
+  .composer-primary-actions {
+    flex: 0 0 auto;
+  }
+  .composer-tools {
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+  }
+  .composer-select-option {
+    min-height: 44px;
+    padding: 10px 12px;
+    font-size: 13px;
+  }
+  .composer-select-option-copy small {
+    font-size: 12px;
+  }
+  .composer-select-favorite {
+    min-width: 32px;
+    min-height: 32px;
+    padding: 4px 6px;
+  }
+  .composer .slash-command-item {
+    min-height: 44px;
+    padding: 10px 12px;
+    font-size: 13px;
+  }
+  .composer .slash-command-desc {
+    font-size: 12px;
+  }
+  .composer .composer-image button {
+    top: -8px;
+    right: -8px;
+    width: 30px;
+    height: 30px;
+    font-size: 18px;
+  }
+  .goal-banner {
+    min-height: 44px;
+    gap: 6px;
+    padding: 4px 6px 4px 10px;
+  }
+  .goal-banner-action {
+    min-height: 36px;
+    padding: 0 10px;
+    font-size: 11px;
+  }
+  .goal-banner-stop {
+    width: 36px;
+    height: 36px;
+    font-size: 18px;
+  }
+  .prompt-suggestion-actions button {
+    min-height: 40px;
+    padding: 0 14px;
+    font-size: 12px;
+  }
+  .prompt-save-dialog input {
+    height: 44px;
+    font-size: 16px;
+  }
+  .prompt-save-actions button {
+    height: 40px;
+    padding-inline: 14px;
+    font-size: 12px;
+  }
+  .prompt-save-dialog > div {
+    padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  }
+  .dictation-setup-command button,
+  .dictation-setup-actions button {
+    min-height: 40px;
+    padding-inline: 12px;
+  }
+}
+
+@media (max-width: 700px) {
+  /* Keep the composer and its popovers inside the visual viewport while a phone keyboard is open. */
+  .composer textarea {
+    max-height: min(400px, 32dvh);
+  }
+  .composer .slash-commands {
+    max-height: min(200px, 28dvh);
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+  }
+  .composer .prompt-suggestion {
+    max-height: 40dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .prompt-save-dialog {
+    max-height: calc(100dvh - 24px);
+    overflow-y: auto;
+  }
+  /* Match the responsive gutter while leaving room for device safe areas. */
+  .composer-area > .composer {
+    width: auto;
+    margin-right: calc(16px + env(safe-area-inset-right, 0px));
+    margin-left: calc(16px + env(safe-area-inset-left, 0px));
+    margin-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+  .composer-area > .goal-banner {
+    width: auto;
+    margin-right: calc(16px + env(safe-area-inset-right, 0px));
+    margin-left: calc(16px + env(safe-area-inset-left, 0px));
+  }
+}
+
+@media (max-width: 480px) {
+  .composer-area > .composer {
+    margin-right: calc(10px + env(safe-area-inset-right, 0px));
+    margin-left: calc(10px + env(safe-area-inset-left, 0px));
+    margin-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+  .composer-area > .goal-banner {
+    margin-right: calc(10px + env(safe-area-inset-right, 0px));
+    margin-left: calc(10px + env(safe-area-inset-left, 0px));
+  }
+  .composer .composer-stats {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+}
+
+@media (hover: none) {
+  .composer-select-favorite {
+    opacity: 0.72;
+  }
+  .composer-select-favorite.active {
+    opacity: 1;
+  }
+  .composer .icon-button:hover:not(:disabled) {
+    transform: none;
+  }
+}

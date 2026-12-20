@@ -82,3 +82,21 @@ export function readComposerDraft(storageKey: string): string {
     return ''
   }
 }
+
+/** Audio container candidates, most compact first; the browser decides what it supports. */
+const dictationMimeCandidates = [
+  'audio/webm;codecs=opus',
+  'audio/webm',
+  'audio/ogg;codecs=opus',
+  'audio/ogg',
+  // Mobile Safari records AAC in an MP4 container; the backend already maps audio/mp4 to m4a.
+  'audio/mp4;codecs=mp4a.40.2',
+  'audio/mp4',
+]
+
+/** Selects the first supported recording format, or undefined to use the browser default. */
+export function selectDictationMimeType(
+  isTypeSupported: (mimeType: string) => boolean,
+): string | undefined {
+  return dictationMimeCandidates.find((candidate) => isTypeSupported(candidate))
+}

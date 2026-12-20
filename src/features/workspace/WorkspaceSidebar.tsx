@@ -37,11 +37,13 @@ interface WorkspaceSidebarProps {
   followedSessionPath: string
   groups: WorkspaceGroup[]
   isRefreshing: boolean
+  mobile: boolean
   selectedId: string
   sessions: SessionSummary[]
   width: number
   onCloseSession: (sessionId: string) => Promise<void>
   onCreateInWorkspace: (path: string) => Promise<void>
+  onMobileClose: () => void
   onNewSession: () => void
   onOpenSession: (row: RecentSession) => Promise<void>
   onOpenSettings: () => void
@@ -62,11 +64,13 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
   followedSessionPath,
   groups,
   isRefreshing,
+  mobile,
   selectedId,
   sessions,
   width,
   onCloseSession,
   onCreateInWorkspace,
+  onMobileClose,
   onNewSession,
   onOpenSession,
   onOpenSettings,
@@ -91,12 +95,17 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
   >(() => new Map())
   const revealedSelectionIdRef = useRef('')
   const selectedSessionRef = useRef<HTMLButtonElement>(null)
+  const collapseButtonRef = useRef<HTMLButtonElement>(null)
   const contextMenuRef = useRef<HTMLDivElement>(null)
   const contextMenuTriggerRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     selectedSessionRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [groups, selectedId, expandedWorkspacePaths])
+
+  useEffect(() => {
+    if (mobile && !collapsed) collapseButtonRef.current?.focus()
+  }, [collapsed, mobile])
 
   // A selection made outside the list, such as a shortcut or the restored session, must stay
   // reachable, so the section holding it reveals its full history once.
@@ -167,6 +176,16 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
     setContextMenu({ target, x: event.clientX, y: event.clientY })
   }
 
+  function openContextMenuFromButton(
+    target: SessionActionTarget,
+    event: ReactMouseEvent<HTMLButtonElement>,
+  ): void {
+    event.preventDefault()
+    const rect = event.currentTarget.getBoundingClientRect()
+    contextMenuTriggerRef.current = event.currentTarget
+    setContextMenu({ target, x: Math.max(8, rect.right - 190), y: rect.bottom + 4 })
+  }
+
   function openContextMenuFromKeyboard(
     target: SessionActionTarget,
     event: ReactKeyboardEvent<HTMLButtonElement>,
@@ -214,7 +233,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
 
   function openRow(row: RecentSession): void {
     setOpeningSessionPath(row.sessionPath)
-    void onOpenSession(row).catch(onError).finally(() =>
+    void onOpenSession(row).then(onMobileClose).catch(onError).finally(() =>
       setOpeningSessionPath((current) => current === row.sessionPath ? '' : current)
     )
   }
@@ -223,6 +242,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
     setCreatingInPath(path)
     try {
       await onCreateInWorkspace(path)
+      onMobileClose()
     } catch (cause) {
       onError(cause)
     } finally {
@@ -340,7 +360,9 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
       <div className='session-tree-node' key={recentSession.sessionPath}>
         <div className='session-tree-row'>
           <Tooltip
-            hint='Right-click to rename, reload, or close the session'
+            hint={mobile
+              ? 'Use the session actions button to rename, reload, or close it'
+              : 'Right-click to rename, reload, or close the session'}
             label={`${recentSession.name}\n${
               new Date(recentSession.updatedAt).toLocaleString('en-US')
             }`}
@@ -363,6 +385,17 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
               </span>
             </button>
           </Tooltip>
+          {mobile && (
+            <button
+              aria-haspopup='menu'
+              aria-label={`Session actions for ${recentSession.name}`}
+              className='session-actions-toggle'
+              onClick={(event) => openContextMenuFromButton(actionTarget, event)}
+              type='button'
+            >
+              <MoreIcon />
+            </button>
+          )}
           {recentSession.children.length > 0 && (
             <Tooltip label={`${childrenCollapsed ? 'Expand' : 'Collapse'} sub-sessions`}>
               <button
@@ -404,7 +437,9 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
   return (
     <aside
       aria-label='Session sidebar'
-      className={`sidebar${collapsed ? ' collapsed' : ''}`}
+      className={`sidebar${collapsed ? ' collapsed' : ''}${mobile ? ' mobile-drawer' : ''}`}
+      id='session-sidebar'
+      inert={mobile && collapsed}
     >
       <div className='sidebar-rail'>
         <Tooltip label='Expand session sidebar'>
@@ -441,25 +476,36 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
           <button
             aria-label='Open settings'
             className='settings-button'
-            onClick={onOpenSettings}
+            onClick={() => {
+              onMobileClose()
+              onOpenSettings()
+            }}
             type='button'
           >
             <SettingsIcon />
           </button>
         </Tooltip>
-        <Tooltip label='Collapse session sidebar'>
+        <Tooltip label={mobile ? 'Close session sidebar' : 'Collapse session sidebar'}>
           <button
             aria-expanded={true}
-            aria-label='Collapse session sidebar'
+            aria-label={mobile ? 'Close session sidebar' : 'Collapse session sidebar'}
             className='sidebar-toggle'
-            onClick={onToggleCollapsed}
+            onClick={mobile ? onMobileClose : onToggleCollapsed}
+            ref={collapseButtonRef}
             type='button'
           >
             <SidebarToggleIcon collapsed={false} />
           </button>
         </Tooltip>
       </div>
-      <button className='new-session' onClick={onNewSession} type='button'>
+      <button
+        className='new-session'
+        onClick={() => {
+          onMobileClose()
+          onNewSession()
+        }}
+        type='button'
+      >
         ＋ New workspace
       </button>
       {groups.length > 0 && (
@@ -666,6 +712,22 @@ function ChevronIcon({ collapsed }: { collapsed: boolean }) {
       width='14'
     >
       <path d='m6 9 6 6 6-6' />
+    </svg>
+  )
+}
+
+function MoreIcon() {
+  return (
+    <svg
+      aria-hidden='true'
+      fill='currentColor'
+      height='15'
+      viewBox='0 0 24 24'
+      width='15'
+    >
+      <circle cx='5' cy='12' r='1.8' />
+      <circle cx='12' cy='12' r='1.8' />
+      <circle cx='19' cy='12' r='1.8' />
     </svg>
   )
 }

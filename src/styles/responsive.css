@@ -103,67 +103,120 @@
     display: flex;
     flex-direction: column;
   }
-  .sidebar {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 12px;
-    padding: 12px 14px;
-    border-right: 0;
-    border-bottom: 1px solid var(--panel-line);
-  }
-  .sidebar.collapsed {
-    display: block;
-    flex: 0 0 0;
-    width: 0;
-    height: 0;
-    padding: 0;
-    border: 0;
-  }
-  .sidebar.collapsed .sidebar-rail {
-    width: auto;
-  }
-  .brand {
-    grid-row: 1;
-    grid-column: 1;
-    min-width: 0;
-    margin-bottom: 0;
-  }
-  .workspace-search {
-    grid-row: 2;
-    grid-column: 1 / -1;
-  }
-  .workspace-sections {
-    grid-row: 3;
-    grid-column: 1 / -1;
-    flex-direction: row;
-    gap: 10px;
-    max-height: 38dvh;
-    overflow-x: auto;
-    overflow-y: hidden;
-  }
-  .workspace-section {
-    flex: 0 0 auto;
-    min-width: 220px;
-    max-height: 100%;
-    overflow-y: auto;
-  }
-  .new-session {
-    grid-row: 1;
-    grid-column: 2;
-    align-self: center;
-    width: auto;
-    margin-bottom: 0;
-    padding-inline: 13px;
-  }
   .workspace {
     flex: 1;
+    isolation: isolate;
   }
-  .right-sidebar {
-    max-height: 34dvh;
-    border-top: 1px solid var(--panel-line);
+  .mobile-nav-bar {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) auto auto;
+    align-items: center;
+    padding: env(safe-area-inset-top) max(6px, env(safe-area-inset-right)) 0
+      max(6px, env(safe-area-inset-left));
+    border-bottom: 1px solid var(--panel-line);
+    background: var(--surface);
+  }
+  .mobile-nav-session {
+    grid-area: 1 / 2;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-width: 0;
+    font-size: 13px;
+  }
+  .mobile-nav-session strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .mobile-nav-button, .right-sidebar-mobile-close, .session-actions-toggle {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    min-height: 44px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--muted);
+    transition: background 180ms ease, color 180ms ease;
+  }
+  :is(.mobile-nav-button, .right-sidebar-mobile-close, .session-actions-toggle):hover:not(:disabled) {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  :is(.mobile-nav-button, .right-sidebar-mobile-close, .session-actions-toggle):focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+  :is(.mobile-nav-button, .right-sidebar-mobile-close, .session-actions-toggle):active:not(:disabled) {
+    transform: scale(0.97);
+  }
+  :is(.mobile-nav-button, .right-sidebar-mobile-close, .session-actions-toggle):disabled {
+    opacity: 0.42;
+  }
+  .mobile-drawer-backdrop {
+    position: fixed;
+    z-index: 10;
+    inset: 0;
+    background: color-mix(in srgb, var(--ink) 35%, transparent);
+  }
+  .mobile-drawer {
+    position: fixed;
+    z-index: 11;
+    inset-block: 0;
+    width: min(390px, calc(100% - 32px));
+    box-shadow: var(--shadow);
+  }
+  .mobile-drawer.collapsed {
+    display: none;
+  }
+  .sidebar.mobile-drawer {
+    left: 0;
+    padding-top: max(8px, env(safe-area-inset-top));
+    padding-left: max(12px, env(safe-area-inset-left));
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+  .sidebar .workspace-search input,
+  .ask-user-question textarea,
+  .modal :is(input, textarea) {
+    font-size: 16px;
+  }
+  .ask-user-question-actions > div, .modal-actions {
+    flex-wrap: wrap;
+  }
+  .ask-user-question-actions button, .modal-actions button {
+    min-height: 44px;
+  }
+  .right-sidebar.mobile-drawer {
+    right: 0;
+    display: grid;
+    grid-template-rows: auto auto minmax(0, 1fr);
+    padding: env(safe-area-inset-top) env(safe-area-inset-right)
+      env(safe-area-inset-bottom) 0;
+  }
+  .right-sidebar.mobile-drawer.mobile-hidden {
+    display: none;
+  }
+  .right-sidebar-mobile-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-left: 14px;
+    font-size: 13px;
+  }
+  .right-sidebar-rail {
+    grid-row: 2;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(44px, 1fr);
+    overflow-x: auto;
   }
   .right-sidebar-panel {
-    border-left: 0;
+    grid-row: 3;
+  }
+  .right-sidebar.mobile-drawer:not(:has(.right-sidebar-panel)) {
+    bottom: auto;
   }
   .message.user {
     max-width: 92%;

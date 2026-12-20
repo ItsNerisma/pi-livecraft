@@ -76,7 +76,9 @@ import {
 } from './features/right-sidebar/right-sidebar.ts'
 import { RightSidebar } from './features/right-sidebar/RightSidebar.tsx'
 import { quotaProviderForModel } from './features/quotas/quota-display.ts'
-import { hasUnseenCompletion } from './features/workspace/session-indicator.ts'
+import { hasUnseenCompletion, sessionIndicator } from './features/workspace/session-indicator.ts'
+import { MobileNavBar } from './features/workspace/MobileNavBar.tsx'
+import { useMobileNavigation } from './features/workspace/mobile-navigation.ts'
 import { NewSessionDialog } from './features/workspace/NewSessionDialog.tsx'
 import { useWorkspaceSessions } from './features/workspace/useWorkspaceSessions.ts'
 import { WorkspaceSidebar } from './features/workspace/WorkspaceSidebar.tsx'
@@ -181,6 +183,7 @@ function App() {
   const [toasts, setToasts] = useState<Toast[]>([])
 
   // Workspace tools and sidebars
+  const { mobile, panel, setPanel, closePanel } = useMobileNavigation()
   const [workspaceSidebarWidth, setWorkspaceSidebarWidth] = useState(() =>
     readWorkspaceSidebarWidth(window.localStorage.getItem('pi-livecraft.workspace-sidebar-width'))
   )
@@ -561,7 +564,8 @@ function App() {
   const openRightWidget = useCallback((widget: RightWidget) => {
     window.localStorage.setItem('pi-livecraft.right-sidebar-widget', widget)
     setActiveRightWidget(widget)
-  }, [])
+    if (mobile) setPanel('widgets')
+  }, [mobile, setPanel])
 
   // Theme preferences
   const selectTheme = useCallback((id: string) => {
@@ -1357,6 +1361,12 @@ function App() {
     },
   ], [showToast, terminalCommand, workspacePath])
 
+  function cycleConversationView() {
+    const next = nextConversationView(conversationView)
+    window.localStorage.setItem('pi-livecraft.conversation-view', next)
+    setConversationView(next)
+  }
+
   // Application layout
   const rightPanelVisible = activeRightWidget === 'todo' || activeRightWidget === 'quotas'
     || (activeRightWidget === 'analysis' && sessionAnalysis !== null)
@@ -1372,8 +1382,28 @@ function App() {
         '--workspace-sidebar-width': `${workspaceSidebarWidth}px`,
       } as CSSProperties}
     >
+      {mobile && (
+        <MobileNavBar
+          activePanel={panel}
+          indicator={followedSession
+            ? null
+            : sessionIndicator(
+              selectedSession,
+              selectedId,
+              compactingSessionIds,
+              completedSessionIds,
+            )}
+          sessionName={followedSession?.name || selectedSession?.name || 'Pi Livecraft'}
+          onTogglePanel={setPanel}
+          viewLabel={selectedSession && !followedSession ? conversationViewDetail.label : undefined}
+          onCycleView={cycleConversationView}
+        />
+      )}
+      {panel && <div className='mobile-drawer-backdrop' aria-hidden='true' onClick={closePanel} />}
       <WorkspaceSidebar
-        collapsed={workspaceSidebarCollapsed}
+        mobile={mobile}
+        onMobileClose={closePanel}
+        collapsed={mobile ? panel !== 'workspace' : workspaceSidebarCollapsed}
         collapsedWorkspacePaths={collapsedWorkspacePaths}
         compactingSessionIds={compactingSessionIds}
         completedSessionIds={completedSessionIds}
@@ -1396,7 +1426,7 @@ function App() {
         onToggleCollapsed={toggleWorkspaceSidebar}
       />
 
-      <main className='workspace'>
+      <main className='workspace' inert={panel !== null}>
         <ManagerRuntimeNotice
           activeSession={sessions.some(({ status }) =>
             status === 'running' || status === 'starting'
@@ -1443,16 +1473,11 @@ function App() {
                     sessionId={selectedSession.id}
                     toolDurations={observedToolDurations}
                   />
-                  <div className={`chat-detail-control ${conversationView}`}>
+                  <div className={`chat-detail-control ${conversationView}`} hidden={mobile}>
                     <button
                       aria-label={`${conversationViewDetail.label}. ${conversationViewDetail.description}. Hover or focus to choose another view.`}
                       className={`chat-detail-toggle ${conversationView}`}
-                      onClick={() =>
-                        setConversationView((current) => {
-                          const next = nextConversationView(current)
-                          window.localStorage.setItem('pi-livecraft.conversation-view', next)
-                          return next
-                        })}
+                      onClick={cycleConversationView}
                       type='button'
                     >
                       <span aria-hidden='true' className='chat-detail-toggle-icon'>⌘</span>
@@ -1621,6 +1646,9 @@ function App() {
       </main>
 
       <RightSidebar
+        mobile={mobile}
+        mobileOpen={panel === 'widgets'}
+        onMobileClose={closePanel}
         activeSessionId={selectedId}
         activeWidget={activeRightWidget}
         analysis={sessionAnalysis}
@@ -1628,7 +1656,10 @@ function App() {
         compactingSessionIds={compactingSessionIds}
         completedSessionIds={completedSessionIds}
         currentQuotaProvider={currentQuotaProvider}
-        onAnalysisNavigate={navigateToAnalysisTarget}
+        onAnalysisNavigate={(target) => {
+          closePanel()
+          navigateToAnalysisTarget(target)
+        }}
         onResize={updateRightSidebarWidth}
         snapshot={gitSnapshot?.repository ? gitSnapshot : null}
         sessions={sessions}
@@ -1653,6 +1684,7 @@ function App() {
           return await revertGitCommit(workspacePath, hash)
         }}
         onTodoNavigateSession={(link) => {
+          closePanel()
           const active = sessions.find((session) => session.status !== 'exited'
             && (session.id === link.id || session.sessionPath === link.sessionPath)
           )

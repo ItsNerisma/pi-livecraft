@@ -1,5 +1,5 @@
 /** Browser microphone recording for composer dictation. */
-import { normalizeLanguage } from './composer-utils.ts'
+import { normalizeLanguage, selectDictationMimeType } from './composer-utils.ts'
 
 /** Persistent dictation preferences, stored in `localStorage`. */
 export interface DictationPreferences {
@@ -18,14 +18,6 @@ export interface DictationRecording {
 }
 
 const dictationStorageKey = 'pi-livecraft.dictation'
-
-/** Audio container candidates, most compact first; the browser decides what it supports. */
-const mimeCandidates = [
-  'audio/webm;codecs=opus',
-  'audio/webm',
-  'audio/ogg;codecs=opus',
-  'audio/ogg',
-]
 
 /** Reads dictation preferences, falling back to the browser language on first use. */
 export function readDictationPreferences(): DictationPreferences {
@@ -81,7 +73,7 @@ export async function startDictation(): Promise<DictationRecording> {
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
   })
-  const mimeType = mimeCandidates.find((candidate) => MediaRecorder.isTypeSupported(candidate))
+  const mimeType = selectDictationMimeType((candidate) => MediaRecorder.isTypeSupported(candidate))
   // Opus drops technical terms below this rate, so stay well inside the speech-safe range.
   const recorder = new MediaRecorder(stream, {
     ...(mimeType ? { mimeType } : {}),
