@@ -40,6 +40,7 @@ import {
   snapshotUpdate,
 } from './session-snapshot.ts'
 import { readPiSessionTranscript } from './session-transcript.ts'
+import { sendSessionJson } from './http-encoding.ts'
 import { loadPromptTemplates, savePromptTemplate } from './prompt-templates.ts'
 import {
   downloadableModelSizes,
@@ -213,7 +214,7 @@ async function route(request: IncomingMessage, response: ServerResponse): Promis
   if (method === 'GET' && url.pathname === '/api/sessions/transcript') {
     const sessionPath = url.searchParams.get('path')
     if (!sessionPath) throw new HttpError(400, 'Session path is required')
-    sendJson(response, 200, await readPiSessionTranscript(sessionPath))
+    await sendSessionJson(response, await readPiSessionTranscript(sessionPath))
     return
   }
 
@@ -517,10 +518,8 @@ async function route(request: IncomingMessage, response: ServerResponse): Promis
       liveEvents: liveSessionEvents.get(sessionId)?.snapshot() ?? [],
     }
     const revision = request.headers['x-livecraft-snapshot']
-    response.setHeader('Cache-Control', 'no-store')
-    sendJson(
+    await sendSessionJson(
       response,
-      200,
       typeof revision === 'string' ? await snapshotUpdate(snapshot, revision) : snapshot,
     )
     return

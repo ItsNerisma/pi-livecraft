@@ -5,6 +5,7 @@ import { isIPv4 } from 'node:net'
 import type { Duplex } from 'node:stream'
 import { gzipSync } from 'node:zlib'
 import type { Plugin } from 'vite'
+import { acceptsGzip } from '../http-encoding.ts'
 import { type MobileDevSetup, printMobileUrl } from './mobile-setup.ts'
 
 /** Apply the same boundary to HTTP (including SSE) and the HMR WebSocket handshake. */
@@ -51,10 +52,7 @@ export function optimizeMobileModules(req: IncomingMessage, res: ServerResponse)
       const marker = body.lastIndexOf('\n//# sourceMappingURL=data:application/json;base64,')
       const source = marker >= 0 && !body.includes('\n', marker + 1) ? body.slice(0, marker) : body
       res.appendHeader('Vary', 'Accept-Encoding')
-      const gzip = req.headers['accept-encoding']?.split(',').some((value) =>
-        value.trim() === 'gzip'
-      )
-      if (gzip && source.length >= 1024) {
+      if (source.length >= 1024 && acceptsGzip(req)) {
         args[0] = gzipSync(source, { level: 1 })
         res.setHeader('Content-Encoding', 'gzip')
       } else {
