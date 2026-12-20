@@ -1,8 +1,9 @@
 import { timingSafeEqual } from 'node:crypto'
-import type { IncomingMessage } from 'node:http'
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import { createServer } from 'node:https'
 import { isIPv4 } from 'node:net'
 import type { Duplex } from 'node:stream'
+import { gzipSync } from 'node:zlib'
 import type { Plugin } from 'vite'
 import { type MobileDevSetup, printMobileUrl } from './mobile-setup.ts'
 
@@ -37,6 +38,34 @@ export function mobileAccess(
   return 200
 }
 
+/** Vite sends transformed modules in one end() call, with an inline source map for desktop debugging. */
+export function optimizeMobileModules(req: IncomingMessage, res: ServerResponse): void {
+  if (req.method !== 'GET' || req.url?.startsWith('/api/')) return
+  const end = res.end
+  res.end = (...args: unknown[]) => {
+    const body = args[0]
+    if (
+      typeof body === 'string' && !res.headersSent && res.statusCode === 200
+      && res.getHeader('Content-Type') === 'text/javascript' && !res.hasHeader('Content-Encoding')
+    ) {
+      const marker = body.lastIndexOf('\n//# sourceMappingURL=data:application/json;base64,')
+      const source = marker >= 0 && !body.includes('\n', marker + 1) ? body.slice(0, marker) : body
+      res.appendHeader('Vary', 'Accept-Encoding')
+      const gzip = req.headers['accept-encoding']?.split(',').some((value) =>
+        value.trim() === 'gzip'
+      )
+      if (gzip && source.length >= 1024) {
+        args[0] = gzipSync(source, { level: 1 })
+        res.setHeader('Content-Encoding', 'gzip')
+      } else {
+        args[0] = source
+      }
+      res.removeHeader('Content-Length')
+    }
+    return Reflect.apply(end, res, args)
+  }
+}
+
 /** Share Vite's handlers, not its listener. Local development never needs LAN credentials. */
 export function mobileGateway(setup: MobileDevSetup): Plugin {
   const gateway = createServer({ cert: setup.cert, key: setup.key })
@@ -55,7 +84,10 @@ export function mobileGateway(setup: MobileDevSetup): Plugin {
         const { port } = address
         gateway.on('request', (req, res) => {
           const status = mobileAccess(setup, port, req)
-          if (status === 200) return httpServer.emit('request', req, res)
+          if (status === 200) {
+            optimizeMobileModules(req, res)
+            return httpServer.emit('request', req, res)
+          }
           if (status === 401) res.setHeader('WWW-Authenticate', 'Basic realm="Livecraft"')
           res.writeHead(status).end()
         })

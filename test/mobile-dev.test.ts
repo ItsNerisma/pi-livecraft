@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
-import { IncomingMessage } from 'node:http'
+import { IncomingMessage, ServerResponse } from 'node:http'
 import { Socket } from 'node:net'
 import type { NetworkInterfaceInfo } from 'node:os'
 import test from 'node:test'
-import { mobileAccess } from '../server/dev/mobile-gateway.ts'
+import { gunzipSync } from 'node:zlib'
+import { mobileAccess, optimizeMobileModules } from '../server/dev/mobile-gateway.ts'
 import { selectLanAddress } from '../server/dev/mobile-setup.ts'
 
 const address = '192.168.10.8'
@@ -80,6 +81,39 @@ test('requests must stay on the selected subnet, host and origin', () => {
   delete req.headers.origin
   req.headers['sec-fetch-site'] = 'cross-site'
   assert.equal(mobileAccess(setup, port, req), 403)
+})
+
+test('LAN modules omit the final inline source map and negotiate gzip', (t) => {
+  const source = `export const message = '${'é'.repeat(1200)}'`
+  const body = `${source}\n//# sourceMappingURL=data:application/json;base64,e30=`
+  for (const gzip of [true, false]) {
+    const req = request()
+    req.url = '/src/main.tsx'
+    req.headers['accept-encoding'] = gzip ? 'br, gzip, deflate' : 'gzip;q=0'
+    const res = new ServerResponse(req)
+    res.setHeader('Content-Type', 'text/javascript')
+    res.setHeader('Content-Length', Buffer.byteLength(body))
+    res.setHeader('Vary', 'Origin')
+    const end = t.mock.method(res, 'end', () => res)
+    optimizeMobileModules(req, res)
+    res.end(body)
+    const [sent] = end.mock.calls[0].arguments
+    assert.equal(gzip ? gunzipSync(sent).toString() : sent, source)
+    assert.equal(res.getHeader('Content-Encoding'), gzip ? 'gzip' : undefined)
+    assert.deepEqual(res.getHeader('Vary'), ['Origin', 'Accept-Encoding'])
+    assert.equal(res.hasHeader('Content-Length'), false)
+  }
+})
+
+test('mobile module optimization leaves API responses and live event streams untouched', () => {
+  for (const url of ['/api/events', '/api/sessions/demo/snapshot']) {
+    const req = request()
+    req.url = url
+    const res = new ServerResponse(req)
+    const end = res.end
+    optimizeMobileModules(req, res)
+    assert.equal(res.end, end)
+  }
 })
 
 test('mutations and HMR require both credentials and the exact HTTPS origin', () => {
