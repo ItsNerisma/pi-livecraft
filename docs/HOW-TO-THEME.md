@@ -9,7 +9,7 @@ Pi Livecraft uses 8 **source colours** editable in the Settings panel. All visua
 | `--canvas` | Page background |
 | `--surface` | Card, input, and dropdown background |
 | `--ink` | Primary text colour |
-| `--accent` | Primary accent: buttons, links, user bubbles |
+| `--accent` | Primary accent: buttons, links, user bubbles, tool names |
 | `--secondary` | Secondary accent: model/behavior icons, prompt improvement |
 | `--success` | Positive actions, status dots |
 | `--warning` | Warnings, attention indicators |
@@ -83,7 +83,7 @@ The following tokens are computed from the 8 source colours and **must not** be 
 ### Accent palette
 
 ```
---accent         Buttons, links, user message bubbles, active indicators
+--accent         Buttons, links, user message bubbles, tool names, active indicators
   ├── --accent-hover     Hover/active state, darker variant
   ├── --accent-soft      Subtle accent background for hover surfaces
   └── --on-accent        Contrast text on accent backgrounds

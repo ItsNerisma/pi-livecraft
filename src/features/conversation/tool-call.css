@@ -71,7 +71,11 @@
   white-space: nowrap;
 }
 .tool-call-heading strong {
+  color: var(--accent);
   font-weight: 610;
+}
+.tool-call.error .tool-call-heading strong {
+  color: var(--tool-status);
 }
 .tool-call-command {
   display: flex;
