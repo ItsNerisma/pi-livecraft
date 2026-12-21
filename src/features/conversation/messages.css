@@ -77,6 +77,46 @@
   font: 11px/1.4 ui-monospace, monospace;
   overflow-wrap: anywhere;
 }
+.compaction-message > summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 30px;
+  color: var(--muted);
+  font-size: 11.5px;
+  list-style: none;
+  cursor: pointer;
+  transition: background 180ms ease, color 180ms ease, transform 180ms ease;
+}
+.compaction-message > summary::-webkit-details-marker {
+  display: none;
+}
+.compaction-message > summary::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin-left: 4px;
+  border: solid currentColor;
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+}
+.compaction-message[open] > summary::before {
+  transform: rotate(135deg);
+}
+.compaction-message > summary:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.compaction-message > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.compaction-message > summary:active {
+  transform: scale(0.98);
+}
+.compaction-message > .content {
+  margin-top: 7px;
+}
 .turn-usage {
   margin: 8px 0 0;
   color: var(--muted);

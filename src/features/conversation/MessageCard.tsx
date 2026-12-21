@@ -83,6 +83,13 @@ function DefaultCustomMessage({ message }: { message: JsonObject & { customType?
   const content = hasVisibleContent(message.content)
     ? renderContent(message.content, message.role)
     : <p>Message has no displayable content.</p>
+  if (message.customType === 'compaction')
+    return (
+      <details className='message custom-message compaction-message'>
+        <summary>Compaction summary</summary>
+        <div className='content'>{content}</div>
+      </details>
+    )
   return (
     <article className='message custom-message'>
       <code className='custom-message-type'>{String(message.customType)}</code>
