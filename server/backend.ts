@@ -3,6 +3,7 @@ import { readdir, realpath, stat } from 'node:fs/promises'
 import { dirname, extname, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { broadcast, subscribeEventClient } from './event-clients.ts'
 import { ManagerClient } from './manager-client.ts'
 import { ManagerRuntimeMonitor } from './manager-runtime-monitor.ts'
 import { listRecentPiSessions, loadPiSession } from './pi-session-store.ts'
@@ -77,7 +78,7 @@ let folderPickerActive = false
 const distDirectory = fileURLToPath(new URL('../dist/', import.meta.url))
 const quotas = new QuotaService(manager)
 const managerRuntime = new ManagerRuntimeMonitor(manager, (status) => {
-  broadcast({ kind: 'event', event: 'manager_status', sessionId: '', data: status })
+  broadcast({ kind: 'event', event: 'manager_status', sessionId: '', data: status }, eventClients)
 })
 
 manager.on('event', (event: ManagerEvent) => {
@@ -89,23 +90,20 @@ manager.on('event', (event: ManagerEvent) => {
     const live = liveSessionEvents.get(event.sessionId) ?? new LiveSessionEvents()
     liveSessionEvents.set(event.sessionId, live)
     live.receive(event.data, sequence)
-    broadcast({ ...event, sequence })
+    broadcast({ ...event, sequence }, eventClients)
     return
   }
-  broadcast(event)
+  broadcast(event, eventClients)
 })
 manager.on('connected', () => {
   managerRuntime.connected()
-  broadcast({ kind: 'event', event: 'manager_connected', sessionId: '' })
+  broadcast({ kind: 'event', event: 'manager_connected', sessionId: '' }, eventClients)
   void quotas.restoreFromIdleSession()
 })
 manager.on('disconnected', () => {
   managerRuntime.disconnected()
-  broadcast({ kind: 'event', event: 'manager_disconnected', sessionId: '' })
+  broadcast({ kind: 'event', event: 'manager_disconnected', sessionId: '' }, eventClients)
 })
-managerRuntime.start()
-manager.start()
-
 const server = createServer((request, response) => {
   void route(request, response).catch((error) => {
     const status = error instanceof HttpError ? error.status : 500
@@ -113,6 +111,9 @@ const server = createServer((request, response) => {
     else response.end()
   })
 })
+
+managerRuntime.start()
+manager.start()
 
 server.listen(port, host, () => {
   console.log(`Pi backend listening on http://${host}:${port}`)
@@ -158,8 +159,7 @@ async function route(request: IncomingMessage, response: ServerResponse): Promis
         })
       }\n\n`,
     )
-    eventClients.add(response)
-    request.on('close', () => eventClients.delete(response))
+    subscribeEventClient(request, response, eventClients)
     return
   }
 
@@ -735,11 +735,6 @@ async function serveStatic(
   response.writeHead(200, { 'Content-Type': contentType(filePath) })
   if (method === 'HEAD') response.end()
   else createReadStream(filePath).pipe(response)
-}
-
-function broadcast(event: unknown): void {
-  const frame = `data: ${JSON.stringify(event)}\n\n`
-  for (const client of eventClients) client.write(frame)
 }
 
 function sendJson(response: ServerResponse, status: number, value: unknown): void {
