@@ -1,5 +1,8 @@
 .tool-call {
   position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  container-type: inline-size;
   max-width: 760px;
   margin: 0 2px 18px;
   overflow: hidden;
@@ -22,13 +25,14 @@
 .tool-call-heading {
   position: relative;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 7px;
+  gap: 3px 7px;
   width: 100%;
   min-width: 0;
   border: 0;
   padding: 8px 10px;
-  background: color-mix(in srgb, var(--accent) 5%, transparent);
+  background: transparent;
   color: inherit;
   text-align: left;
 }
@@ -43,11 +47,19 @@
   color: var(--accent);
   font-size: 14px;
 }
+.tool-call-heading > span:nth-child(2) {
+  flex-shrink: 0;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .tool-call-heading strong {
   color: var(--accent);
 }
 .tool-call-command {
   display: flex;
+  flex: 1 1 0;
   align-items: center;
   gap: 5px;
   min-width: 0;
@@ -104,10 +116,16 @@
   display: inline-flex;
   align-items: center;
   flex: 0 0 auto;
+  max-width: 100%;
   gap: 5px;
   margin-left: auto;
   color: currentColor;
   font: 10px ui-monospace, monospace;
+}
+@container (max-width: 480px) {
+  .tool-call-heading small {
+    flex-basis: 100%;
+  }
 }
 .tool-call-spinner {
   display: inline-block;
@@ -116,6 +134,7 @@
   border-width: 1.5px;
 }
 .tool-call-body {
+  grid-column: 1 / -1;
   display: grid;
   grid-template-rows: 0fr;
   opacity: 0;

@@ -3,8 +3,7 @@
   inset: 0;
   z-index: 10;
   display: grid;
-  place-items: start center;
-  padding-top: 8vh;
+  place-items: center;
   background: rgb(0 0 0 / 24%);
   animation: settings-backdrop-in 160ms ease-out both;
 }
@@ -12,7 +11,7 @@
   width: min(640px, calc(100vw - 32px));
   display: flex;
   flex-direction: column;
-  height: min(720px, calc(100vh - 48px));
+  height: min(720px, calc(100dvh - 48px));
   border: 1px solid var(--line-strong);
   border-radius: 12px;
   background: var(--surface);
@@ -466,7 +465,7 @@
 }
 @media (max-width: 520px) {
   .settings-panel {
-    height: calc(100vh - 32px);
+    height: calc(100dvh - 32px);
   }
   .theme-toolbar {
     flex-wrap: wrap;

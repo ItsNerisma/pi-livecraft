@@ -4,6 +4,8 @@ import {
   assistantTurnParts,
   conversationMessageEntries,
   indexConversationHistory,
+  pendingPromptsAfterSnapshot,
+  queuedPrompts,
   reconcileLiveMessages,
   renderedConversationEntries,
   sameAssistantMessage,
@@ -249,6 +251,32 @@ test('matches user messages when Pi returns content as an array', () => {
     ),
     true,
   )
+})
+
+test('retires a queued prompt in the same snapshot that first displays its user message', () => {
+  const pending = queuedPrompts(['Continue', 'Continue'], ['Next'])
+  const messages = [
+    { role: 'user', content: 'Continue' },
+    { role: 'assistant', content: 'Continue' },
+    { role: 'user', content: [{ type: 'text', text: 'Continue' }] },
+  ]
+  const remaining = pendingPromptsAfterSnapshot(pending, messages, 1)
+  assert.deepEqual(remaining, [
+    { behavior: 'steer', message: 'Continue' },
+    { behavior: 'followUp', message: 'Next' },
+  ])
+  assert.equal(pendingPromptsAfterSnapshot(remaining, messages, messages.length), remaining)
+})
+
+test('matches multiple follow-ups including attachment-only prompts without removing a steer', () => {
+  const pending = queuedPrompts(['Later'], ['Next', 123, ''])
+  const messages = [
+    { role: 'user', content: 'Next' },
+    { role: 'user', content: [{ type: 'image', data: 'image', mimeType: 'image/png' }] },
+  ]
+  assert.deepEqual(pendingPromptsAfterSnapshot(pending, messages, 0), [
+    { behavior: 'steer', message: 'Later' },
+  ])
 })
 
 test('reconciles an optimistic user message with its history counterpart', () => {

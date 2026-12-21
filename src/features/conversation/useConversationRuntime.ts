@@ -11,9 +11,12 @@ import { activityForPiEvent, type Activity } from './activity.ts'
 import { advanceEventSequence } from './event-sequence.ts'
 import {
   conversationMessageEntries,
+  pendingPromptsAfterSnapshot,
+  queuedPrompts,
   settleLiveMessage,
   shareHistoryMessages,
   startLiveAssistantMessage,
+  type PendingPrompt,
 } from './message-reconciliation.ts'
 import {
   keepAdvancedPlan,
@@ -70,7 +73,7 @@ export function useConversationRuntime(
 ) {
   const [snapshot, setSnapshot] = useState<SessionSnapshot>(emptySnapshot)
   const [snapshotSessionId, setSnapshotSessionId] = useState('')
-  const [pendingSteering, setPendingSteering] = useState<string[]>([])
+  const [pendingPrompts, setPendingPrompts] = useState<PendingPrompt[]>([])
   const [activity, setActivity] = useState<Activity | null>(null)
   const [agentTurnRunning, setAgentTurnRunning] = useState(false)
   const [plan, setPlan] = useState<PlanState | undefined>()
@@ -156,6 +159,11 @@ export function useConversationRuntime(
           setSnapshot(accepted)
           setSnapshotSessionId(sessionId)
           const { messages } = nextSnapshot
+          if (base?.sessionId === sessionId && messages.length > base.snapshot.messages.length) {
+            setPendingPrompts((current) =>
+              pendingPromptsAfterSnapshot(current, messages, base.snapshot.messages.length)
+            )
+          }
           let displayedMessages: JsonObject[] = messages
           if (stream.messages.length) {
             const entries = conversationMessageEntries(messages, stream.messages)
@@ -215,14 +223,17 @@ export function useConversationRuntime(
       if (nextSequence === null) return
       appliedPiEventSequenceRef.current = nextSequence
       if (event.type === 'queue_update' && Array.isArray(event.steering)) {
-        const steering = event.steering.filter((message): message is string =>
-          typeof message === 'string'
+        const queue = queuedPrompts(
+          event.steering,
+          Array.isArray(event.followUp) ? event.followUp : [],
         )
         const version = ++queueUpdateVersionRef.current
-        setPendingSteering((current) => steering.length > current.length ? steering : current)
+        setPendingPrompts((current) => queue.length >= current.length ? queue : current)
+        // A dequeue can precede the history write. Keep the placeholder until delivery,
+        // then prune cancelled prompts without restoring any the snapshot already consumed.
         void refreshSnapshot(sessionId).finally(() => {
           if (version === queueUpdateVersionRef.current && sessionId === selectedIdRef.current)
-            setPendingSteering(steering)
+            setPendingPrompts((current) => queue.length < current.length ? queue : current)
         })
       }
       if (event.type === 'agent_start') {
@@ -352,7 +363,7 @@ export function useConversationRuntime(
     snapshotBase.current = undefined
     setSnapshot(emptySnapshot)
     setSnapshotSessionId('')
-    setPendingSteering([])
+    setPendingPrompts([])
     queueUpdateVersionRef.current += 1
     setActivity(null)
     setAgentTurnRunning(false)
@@ -372,14 +383,15 @@ export function useConversationRuntime(
     snapshotRefreshRef.current = undefined
   }, [intermediateRefresh, stream])
 
-  const addPendingSteering = useCallback((message: string): void => {
-    setPendingSteering((current) => [...current, message])
+  const addPendingPrompt = useCallback((prompt: PendingPrompt): void => {
+    queueUpdateVersionRef.current += 1
+    setPendingPrompts((current) => [...current, prompt])
   }, [])
 
-  /** Removes the most recently queued optimistic steering message after a send failure. */
-  const removePendingSteering = useCallback((message: string): void => {
-    setPendingSteering((current) => {
-      const index = current.lastIndexOf(message)
+  /** Roll back only the failed send, not an earlier prompt with the same text. */
+  const removePendingPrompt = useCallback((prompt: PendingPrompt): void => {
+    setPendingPrompts((current) => {
+      const index = current.lastIndexOf(prompt)
       return index < 0 ? current : current.toSpliced(index, 1)
     })
   }, [])
@@ -417,17 +429,17 @@ export function useConversationRuntime(
     activity,
     agentTurnRunning,
     addOptimisticUserMessage,
-    addPendingSteering,
+    addPendingPrompt,
     clearActivity,
     flushLiveUpdates: stream.flush,
     handlePiEvent,
     observedRequestDurations,
     observedToolDurations,
-    pendingSteering,
+    pendingPrompts,
     plan,
     refreshSnapshot,
     removeLiveMessage,
-    removePendingSteering,
+    removePendingPrompt,
     resetEventSequence,
     snapshot,
     snapshotSessionId,

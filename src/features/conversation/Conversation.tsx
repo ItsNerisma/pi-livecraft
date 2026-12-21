@@ -22,6 +22,7 @@ import {
   reconcileLiveMessages,
   renderedConversationEntries,
   type LiveMessage,
+  type PendingPrompt,
 } from './message-reconciliation.ts'
 import { toolCallsInMessage, toolResultInMessage, type ToolExecution } from './tool-protocol.ts'
 import type { SessionAnalysisTarget } from '../session-analysis/session-analysis.ts'
@@ -80,7 +81,7 @@ export function Conversation(
     liveMessages,
     conversationView,
     navigationRequest,
-    pendingSteering,
+    pendingPrompts,
     repositoryRoot,
     scrollToBottomRequest,
     sessionId,
@@ -97,7 +98,7 @@ export function Conversation(
     liveMessages: LiveMessage[]
     conversationView: 'simple' | 'semi-detailed' | 'detailed'
     navigationRequest?: { id: number; target: SessionAnalysisTarget }
-    pendingSteering: string[]
+    pendingPrompts: PendingPrompt[]
     repositoryRoot?: string | null
     scrollToBottomRequest: number
     sessionId: string
@@ -651,21 +652,21 @@ export function Conversation(
                 </Fragment>
               )
             })}
-          {pendingSteering.map((message, index) => (
+          {pendingPrompts.map(({ message, behavior }, index) => (
             <article
               className='message user pending-steering conversation-entry'
-              key={`${message}-${index}`}
+              key={`${behavior}-${message}-${index}`}
             >
               <div className='content'>
                 <Markdown>{message || 'Image attached'}</Markdown>
               </div>
               <span className='pending-steering-status' role='status'>
-                <i aria-hidden='true' />Waiting to steer…
+                <i aria-hidden='true' />
+                {behavior === 'steer' ? 'Waiting to steer…' : 'Waiting for the turn to finish…'}
               </span>
             </article>
           ))}
-          {visibleMessages.length === 0 && live.pending.length === 0 && pendingSteering
-                .length === 0
+          {visibleMessages.length === 0 && live.pending.length === 0 && pendingPrompts.length === 0
             && (
               <div className='empty-conversation'>
                 <span aria-hidden='true' className='brand-mark large'>π</span>

@@ -8,6 +8,39 @@ export type AssistantTurnPart = { kind: 'message'; message: JsonObject } | {
   call: ToolCall
 }
 
+export interface PendingPrompt {
+  behavior: 'steer' | 'followUp'
+  message: string
+}
+
+/** Pi reports both queues in full and delivers steering before follow-ups. */
+export function queuedPrompts(steering: unknown[], followUp: unknown[]): PendingPrompt[] {
+  const prompts: PendingPrompt[] = []
+  for (const message of steering) {
+    if (typeof message === 'string') prompts.push({ behavior: 'steer', message })
+  }
+  for (const message of followUp) {
+    if (typeof message === 'string') prompts.push({ behavior: 'followUp', message })
+  }
+  return prompts
+}
+
+/** Only newly appended user messages can consume a placeholder, once per occurrence. */
+export function pendingPromptsAfterSnapshot(
+  pending: PendingPrompt[],
+  messages: JsonObject[],
+  previousLength: number,
+): PendingPrompt[] {
+  for (let i = previousLength; pending.length && i < messages.length; i++) {
+    const message = messages[i]
+    if (message.role !== 'user') continue
+    const text = messageText(message.content)
+    const index = pending.findIndex((prompt) => prompt.message === text)
+    if (index >= 0) pending = pending.toSpliced(index, 1)
+  }
+  return pending
+}
+
 export interface LiveMessage {
   id: string
   message: JsonObject

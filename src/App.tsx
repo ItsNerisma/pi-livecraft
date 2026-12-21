@@ -493,17 +493,17 @@ function App() {
     activity,
     agentTurnRunning,
     addOptimisticUserMessage,
-    addPendingSteering,
+    addPendingPrompt,
     clearActivity,
     flushLiveUpdates,
     handlePiEvent,
     observedRequestDurations,
     observedToolDurations,
-    pendingSteering,
+    pendingPrompts,
     plan,
     refreshSnapshot,
     removeLiveMessage,
-    removePendingSteering,
+    removePendingPrompt,
     resetEventSequence,
     snapshot,
     snapshotSessionId,
@@ -1033,10 +1033,12 @@ function App() {
         images: startingGoal ? [] : images,
       }
       if (delivery.streamingBehavior) command.streamingBehavior = delivery.streamingBehavior
-      const isSteering = delivery.streamingBehavior === 'steer'
       const composerSessionIsSelected = selectedIdRef.current === selectedId
-      if (isSteering && composerSessionIsSelected) addPendingSteering(message)
-      const optimisticId = composerSessionIsSelected && !isSteering && !isCommand
+      const pending = composerSessionIsSelected && delivery.streamingBehavior
+        ? { behavior: delivery.streamingBehavior, message }
+        : undefined
+      if (pending) addPendingPrompt(pending)
+      const optimisticId = composerSessionIsSelected && !pending && !isCommand
         ? addOptimisticUserMessage(message)
         : undefined
       try {
@@ -1055,20 +1057,20 @@ function App() {
       } catch (cause) {
         if (selectedIdRef.current === selectedId) {
           if (optimisticId) removeLiveMessage(optimisticId)
-          if (isSteering && composerSessionIsSelected) removePendingSteering(message)
+          if (pending) removePendingPrompt(pending)
         }
         throw cause
       }
     },
     [
       addOptimisticUserMessage,
-      addPendingSteering,
+      addPendingPrompt,
       goalArmed,
       handleGoalModeChange,
       nameSessionFromFirstPrompt,
       refreshSessions,
       removeLiveMessage,
-      removePendingSteering,
+      removePendingPrompt,
       selectedId,
       selectedSessionStatus,
       sessions,
@@ -1466,7 +1468,7 @@ function App() {
                     navigationRequest={conversationNavigation}
                     onError={handleConversationError}
                     onFork={handleForkConversation}
-                    pendingSteering={pendingSteering}
+                    pendingPrompts={pendingPrompts}
                     repositoryRoot={gitSnapshot?.root}
                     scrollToBottomRequest={scrollToBottomRequest}
                     workingDirectory={selectedSession.cwd}

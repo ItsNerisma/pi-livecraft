@@ -516,7 +516,9 @@ export function SettingsPanel({
           )}
         </section>
         <footer>
-          <button onClick={onReset} type='button'>Reset shortcuts</button>
+          {activeTab === 'shortcuts' && (
+            <button onClick={onReset} type='button'>Reset shortcuts</button>
+          )}
           <button className='primary' onClick={onClose} type='button'>Done</button>
         </footer>
       </section>

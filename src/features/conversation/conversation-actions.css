@@ -178,15 +178,10 @@ pre.conversation-code-block {
 .message.user:has(> .message-actions > :nth-child(2)) {
   padding-right: 80px;
 }
-.tool-call > .conversation-actions {
-  top: 5px;
-}
-.tool-call:has(> .conversation-actions) > .tool-call-heading {
-  padding-right: 80px;
-}
-.tool-call:has(> .conversation-actions > .open-file-action)
-  > .tool-call-heading {
-  padding-right: 112px;
+.tool-call > .tool-call-actions {
+  position: static;
+  align-self: center;
+  padding-right: 7px;
 }
 @media (hover: hover) {
   .message.user:has(> .message-actions),
