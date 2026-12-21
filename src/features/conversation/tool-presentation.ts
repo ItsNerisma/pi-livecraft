@@ -147,6 +147,33 @@ export function toolTextPreview(
   return { text: `${text.slice(0, previewEnd)}…`, remainingLineCount }
 }
 
+/** Limits a Markdown preview by lines while closing a fence cut by truncation. */
+export function toolMarkdownPreview(
+  text: string,
+  maxLines = 4,
+): { text: string; remainingLineCount: number } {
+  const preview = toolTextPreview(text, maxLines)
+  if (preview.remainingLineCount === 0) return preview
+  const fence = openMarkdownFence(preview.text.slice(0, -1))
+  return fence
+    ? { ...preview, text: `${preview.text}\n${fence}` }
+    : preview
+}
+
+function openMarkdownFence(source: string): string | undefined {
+  let fence = ''
+  for (const line of source.split('\n')) {
+    if (fence) {
+      const marker = line.trimEnd()
+      if (/^ {0,3}(`+|~+)$/.test(marker) && marker.trimStart().startsWith(fence)) fence = ''
+      continue
+    }
+    const opening = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line)
+    if (opening && !(opening[1][0] === '`' && opening[2].includes('`'))) fence = opening[1]
+  }
+  return fence || undefined
+}
+
 /** Builds a file:// URL compatible with POSIX paths, Windows paths, and WSL shares. */
 export function fileUrl(path: string): string {
   const normalizedPath = path.replaceAll('\\', '/')
@@ -378,6 +405,21 @@ export function stripScripts(html: string): string {
 export function readStartingLineNumber(args: unknown): number {
   if (!isObject(args)) return 1
   return positiveInteger(args.offset) ?? 1
+}
+
+/** Chooses the rendered format for tool results; only delegate results become Markdown. */
+export function toolOutputDisplay(
+  toolName: string,
+  args: unknown,
+  output: string,
+  resultError = false,
+): ReadContentDisplay {
+  if (toolName === 'read' || toolName === 'write') return readContentDisplay(args)
+  if (toolName === 'delegate')
+    return !resultError && output.trim().length > 0
+      ? { kind: 'markdown' }
+      : { kind: 'text' }
+  return { kind: 'text' }
 }
 
 /** Determines file rendering from its path extension. */

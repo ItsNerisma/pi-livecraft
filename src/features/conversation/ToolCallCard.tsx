@@ -12,11 +12,12 @@ import {
   lineLabel,
   parseEditDiff,
   provisionalToolName,
-  readContentDisplay,
   toolCallPresentation,
   toolDataLength,
   toolFilePath,
   toolLineCount,
+  toolMarkdownPreview,
+  toolOutputDisplay,
   toolTextPreview,
   toolWriteContent,
 } from './tool-presentation.ts'
@@ -90,9 +91,6 @@ export const ToolCallCard = memo(function ToolCallCard({
   const filePath = toolName === 'read' || toolName === 'write' || toolName === 'edit'
     ? toolFilePath(args)
     : null
-  const display = filePath && toolName !== 'edit'
-    ? readContentDisplay({ path: filePath })
-    : { kind: 'text' as const }
   const [expanded, setExpanded] = useState(toolName === 'edit')
   const [semiExpanded, setSemiExpanded] = useState(false)
   const [partialOutputExpanded, setPartialOutputExpanded] = useState(false)
@@ -115,6 +113,7 @@ export const ToolCallCard = memo(function ToolCallCard({
   const outputLength = output.length
   const durationLabel = durationMs === undefined ? undefined : formatDuration(durationMs)
   const displayedOutput = output || 'No output.'
+  const display = toolOutputDisplay(toolName, args, output, resultError)
   const presentation = toolCallPresentation(
     { id, name: toolName, args },
     repositoryRoot,
@@ -165,8 +164,10 @@ export const ToolCallCard = memo(function ToolCallCard({
             : content,
           remainingLineCount: 0,
         }
+        : display.kind === 'markdown' && toolName === 'delegate'
+        ? toolMarkdownPreview(content)
         : toolTextPreview(content),
-    [content, display.kind],
+    [content, display.kind, toolName],
   )
   const streamingArgs = streaming || interrupted ? streamingArguments ?? input : undefined
   const streamingTruncated = Boolean(streamingArgs && streamingArgs.length > maxPreviewChars)
@@ -390,6 +391,7 @@ export const ToolCallCard = memo(function ToolCallCard({
                   <ToolCallContent
                     call={{ name: toolName, args }}
                     content={content}
+                    display={display}
                     onCollapse={activate}
                     renderingCode={renderingCode}
                     diffLines={diffLines}
@@ -403,11 +405,12 @@ export const ToolCallCard = memo(function ToolCallCard({
                           .kind === 'svg'
                         || display
                             .kind === 'html'
-                        || display
-                            .kind === 'markdown'
+                        || (display
+                              .kind === 'markdown' && toolName !== 'delegate')
                       ? content
                       : preview
                         .text}
+                    display={display}
                     isNearViewport={isNearViewport}
                     onClick={activate}
                     previewText={preview

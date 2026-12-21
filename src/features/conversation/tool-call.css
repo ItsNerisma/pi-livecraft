@@ -463,14 +463,6 @@
 .tool-call-markdown-preview h6 {
   margin: 14px 0 8px;
   line-height: 1.3;
-  color: var(--accent);
-}
-.tool-call-markdown-preview strong {
-  color: color-mix(in srgb, var(--accent) 82%, transparent);
-}
-.tool-call-markdown-preview ul ::marker,
-.tool-call-markdown-preview ol ::marker {
-  color: var(--accent);
 }
 .tool-call-markdown-preview :not(pre) > code {
   padding: 1px 3px;
@@ -501,6 +493,103 @@
   text-align: left;
   overflow-wrap: anywhere;
   word-break: break-word;
+}
+.tool-call-markdown-output {
+  padding: 12px 14px;
+  font: 12.5px/1.58 ui-sans-serif, system-ui, sans-serif;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.tool-call-preview .tool-call-markdown-output {
+  max-height: 380px;
+  overflow-y: auto;
+}
+.tool-call-markdown-output > :first-child {
+  margin-top: 0;
+}
+.tool-call-markdown-output > :last-child {
+  margin-bottom: 0;
+}
+.tool-call-markdown-output p {
+  margin: 0 0 9px;
+}
+.tool-call-markdown-output :is(ul, ol) {
+  margin: 0 0 9px;
+  padding-inline-start: 1.4em;
+}
+.tool-call-markdown-output li + li {
+  margin-top: 3px;
+}
+.tool-call-markdown-output :is(h1, h2, h3, h4, h5, h6) {
+  margin: 12px 0 6px;
+  line-height: 1.28;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+.tool-call-markdown-output h1 {
+  font-size: 1.3em;
+}
+.tool-call-markdown-output h2 {
+  font-size: 1.16em;
+}
+.tool-call-markdown-output h3 {
+  font-size: 1.05em;
+}
+.tool-call-markdown-output :is(h4, h5, h6) {
+  font-size: 1em;
+}
+.tool-call-markdown-output strong {
+  font-weight: 660;
+}
+.tool-call-markdown-output a {
+  color: var(--accent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+.tool-call-markdown-output :not(pre) > code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--hover);
+  color: var(--ink);
+  font: 0.9em ui-monospace, monospace;
+  overflow-wrap: anywhere;
+}
+.tool-call-markdown-output pre {
+  overflow-x: auto;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--canvas) 60%, var(--surface));
+  font: 11.5px/1.55 ui-monospace, monospace;
+  white-space: pre-wrap;
+}
+.tool-call-markdown-output table {
+  width: 100%;
+  margin: 0 0 9px;
+  border-collapse: collapse;
+  font-size: 0.94em;
+  table-layout: fixed;
+}
+.tool-call-markdown-output th,
+.tool-call-markdown-output td {
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  text-align: left;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.tool-call-markdown-output th {
+  background: var(--accent-soft);
+  font-weight: 650;
+}
+.tool-call-markdown-output blockquote {
+  margin: 0 0 9px;
+  padding-left: 10px;
+  border-left: 2px solid var(--line-strong);
+  color: var(--muted);
+}
+.tool-call-markdown-output blockquote > :last-child {
+  margin-bottom: 0;
 }
 .tool-call-frontmatter-value {
   white-space: pre-wrap;

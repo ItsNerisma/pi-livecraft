@@ -15,6 +15,8 @@ import {
   toolEditChanges,
   toolFilePath,
   toolLineCount,
+  toolMarkdownPreview,
+  toolOutputDisplay,
   toolTextPreview,
   truncateToolText,
 } from '../src/features/conversation/tool-presentation.ts'
@@ -81,6 +83,21 @@ test('previews four lines and reports the remaining output', () => {
   })
 })
 
+test('closes a fenced code block cut by the Markdown preview limit', () => {
+  assert.deepEqual(toolMarkdownPreview('# Title\n\ntext\nmore\nlast'), {
+    text: '# Title\n\ntext\nmore…',
+    remainingLineCount: 1,
+  })
+  assert.deepEqual(toolMarkdownPreview('```ts\nline one\nline two\nline three\nend\n'), {
+    text: '```ts\nline one\nline two\nline three…\n```',
+    remainingLineCount: 1,
+  })
+  assert.deepEqual(toolMarkdownPreview('```ts\nline one\nline two\nline three\nfour\n```'), {
+    text: '```ts\nline one\nline two\nline three…\n```',
+    remainingLineCount: 2,
+  })
+})
+
 test('counts displayed lines and labels them without a trailing empty line', () => {
   assert.equal(toolLineCount(''), 0)
   assert.equal(toolLineCount('one'), 1)
@@ -117,6 +134,21 @@ test('detects CSV, Markdown, HTML and supported code formats read from the repos
   })
   assert.deepEqual(readContentDisplay({ path: 'notes.txt' }), { kind: 'text' })
   assert.deepEqual(readContentDisplay({}), { kind: 'text' })
+})
+
+test('renders only usable delegate results as Markdown', () => {
+  assert.deepEqual(toolOutputDisplay('delegate', {}, '# Rapport'), { kind: 'markdown' })
+  assert.deepEqual(toolOutputDisplay('delegate', {}, '   '), { kind: 'text' })
+  assert.deepEqual(toolOutputDisplay('delegate', {}, ''), { kind: 'text' })
+  assert.deepEqual(toolOutputDisplay('delegate', {}, '# Rapport', true), { kind: 'text' })
+  assert.deepEqual(toolOutputDisplay('delegate', {}, '\n'), { kind: 'text' })
+  assert.deepEqual(toolOutputDisplay('bash', { command: 'ls' }, '# Rapport'), { kind: 'text' })
+  assert.deepEqual(toolOutputDisplay('read', { path: 'docs/guide.md' }, '# Rapport'), {
+    kind: 'markdown',
+  })
+  assert.deepEqual(toolOutputDisplay('edit', { path: 'docs/guide.md' }, '# Rapport'), {
+    kind: 'text',
+  })
 })
 
 test('extracts a usable file path from read and write calls', () => {

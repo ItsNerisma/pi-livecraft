@@ -14,7 +14,7 @@ import { ToolCallEditDiff } from './ToolCallEditDiff.tsx'
 import {
   lineLabel,
   type EditDiffLine,
-  readContentDisplay,
+  type ReadContentDisplay,
   readStartingLineNumber,
   stripScripts,
   toolEditChanges,
@@ -50,6 +50,7 @@ function NumberedPre({ content, startLine }: { content: string; startLine: numbe
 export function ToolCallPreview({
   call,
   content,
+  display,
   isNearViewport,
   onClick,
   previewText,
@@ -58,6 +59,7 @@ export function ToolCallPreview({
 }: {
   call: { name: string; args: unknown }
   content: string
+  display: ReadContentDisplay
   isNearViewport: boolean
   onClick: () => void
   previewText: string
@@ -80,19 +82,19 @@ export function ToolCallPreview({
     return () => observer.disconnect()
   }, [isNearViewport])
 
-  const display = call.name === 'read' || call.name === 'write'
-    ? readContentDisplay(call.args)
-    : { kind: 'text' as const }
-  const isRenderable = display.kind === 'csv' || display.kind === 'markdown'
+  const isFilePreview = display.kind === 'csv' || display.kind === 'markdown'
     || display.kind === 'html' || display.kind === 'svg'
-  const remainingLabel = isRenderable
+  const markdownResult = display.kind === 'markdown' && call.name === 'delegate'
+  const remainingLabel = isFilePreview && !markdownResult
     ? 'View source'
     : `Click to view ${remainingLineCount} more ${lineLabel(remainingLineCount)}`
-  const showLabel = remainingLineCount > 0 || isRenderable
+  const showLabel = markdownResult
+    ? remainingLineCount > 0
+    : remainingLineCount > 0 || isFilePreview
   const highlightedCode = display.kind === 'code' && canHighlightFile(content)
   const svgPreview = display.kind === 'svg' && content.trim().length > 0
   const htmlPreview = display.kind === 'html' && showHtmlPreview
-  const markdownPreview = display.kind === 'markdown'
+  const markdownPreview = display.kind === 'markdown' && !markdownResult
   const csvPreview = display.kind === 'csv'
   const parsedCsv = useMemo(
     () => csvPreview && isNearViewport ? parseCsvPreview(content) : null,
@@ -123,6 +125,14 @@ export function ToolCallPreview({
       {csvPreview
         ? isNearViewport && parsedCsv
           ? <CsvTable preview={parsedCsv} />
+          : plainPreview
+        : markdownResult
+        ? isNearViewport
+          ? (
+            <div className='tool-call-markdown-output'>
+              <Markdown>{content}</Markdown>
+            </div>
+          )
           : plainPreview
         : markdownPreview
         ? isNearViewport
@@ -223,6 +233,7 @@ function CsvSourceContent({ content, onCollapse }: { content: string; onCollapse
 export function ToolCallContent({
   call,
   content,
+  display: rawContentDisplay,
   onCollapse,
   renderingCode,
   diffLines,
@@ -230,6 +241,7 @@ export function ToolCallContent({
 }: {
   call: { name: string; args: unknown }
   content: string
+  display: ReadContentDisplay
   onCollapse: () => void
   renderingCode: boolean
   diffLines: EditDiffLine[]
@@ -253,12 +265,9 @@ export function ToolCallContent({
       />
     )
 
-  const rawContentDisplay = call.name === 'read' || call.name === 'write'
-    ? readContentDisplay(call.args)
-    : { kind: 'text' as const }
   const display = rawContentDisplay.kind === 'html' || rawContentDisplay.kind === 'svg'
     ? ({ kind: 'code' as const, language: 'markup' })
-    : rawContentDisplay.kind === 'markdown'
+    : rawContentDisplay.kind === 'markdown' && call.name !== 'delegate'
     ? ({ kind: 'code' as const, language: 'markdown' })
     : rawContentDisplay
   if (rawContentDisplay.kind === 'csv')
@@ -272,6 +281,14 @@ export function ToolCallContent({
       rawContentDisplay.kind === 'markdown' ? ' tool-call-content-markdown' : ''
     }`
     : 'tool-call-content'
+  if (rawContentDisplay.kind === 'markdown' && call.name === 'delegate')
+    return (
+      <section className={contentClassName} onClick={onCollapse}>
+        <div className='tool-call-markdown-output'>
+          <Markdown>{content}</Markdown>
+        </div>
+      </section>
+    )
   const isReadOrWrite = call.name === 'read' || call.name === 'write'
   const startLine = isReadOrWrite ? readStartingLineNumber(call.args) : 1
   if (display.kind === 'code' && canHighlightFile(content))

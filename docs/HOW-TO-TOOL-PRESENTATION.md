@@ -101,6 +101,15 @@ test('myToolPresentation ignores invalid arguments', () => {
 | `positiveInteger(value)` | `tool-call-presentations/shared.ts` | Validates a positive safe integer |
 | `isObject(value)` | `shared/is-object.ts` | Type guard `value is Record<string, unknown>` |
 
+## Result display
+
+Presentations describe the header and status only. Result formatting is chosen by
+`toolOutputDisplay()` in
+[`tool-presentation.ts`](/src/features/conversation/tool-presentation.ts): `read` and `write`
+use the file extension, `delegate` output renders as Markdown when Pi returned usable text,
+and every other tool keeps the raw `<pre>` output. Error, empty, or non-text `delegate`
+results also stay raw.
+
 ## Files touched
 
 | File | Action |
