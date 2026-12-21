@@ -40,7 +40,15 @@
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+.prompt-queue-row {
+  display: flex;
+  align-items: flex-start;
+  min-width: 0;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
+}
 .prompt-queue details {
+  flex: 1;
   min-width: 0;
 }
 .prompt-queue summary {
@@ -50,7 +58,6 @@
   min-height: 38px;
   padding: 8px 12px;
   border-radius: 10px;
-  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
   color: var(--accent);
   font-size: 12px;
   cursor: pointer;
@@ -70,10 +77,17 @@
 .prompt-queue summary:active {
   transform: scale(0.99);
 }
-.prompt-queue svg, .prompt-queue strong {
+.prompt-queue summary svg {
   flex: none;
 }
-.prompt-queue span {
+.prompt-queue strong {
+  flex: none;
+  max-width: calc(100% - 34px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.prompt-queue summary span {
   min-width: 0;
   overflow: hidden;
   color: var(--muted);
@@ -87,6 +101,45 @@
   flex-basis: 100%;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+.prompt-queue-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 6px;
+}
+.prompt-queue-actions .icon-button {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+.prompt-queue-actions .icon-button svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.prompt-queue-actions .icon-button:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--accent-soft);
+  color: var(--accent);
+  transform: none;
+}
+.prompt-queue-actions .danger:hover:not(:disabled) {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.prompt-queue-actions .icon-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  box-shadow: none;
+}
+.prompt-queue-actions .icon-button:active:not(:disabled) {
+  transform: scale(0.97);
 }
 .composer-images {
   display: flex;
@@ -1140,6 +1193,11 @@
   }
   .prompt-queue summary {
     min-height: 44px;
+  }
+  .prompt-queue-actions .icon-button {
+    width: 36px;
+    height: 36px;
+    touch-action: manipulation;
   }
   .composer-select-option {
     min-height: 44px;

@@ -87,6 +87,8 @@ export const Composer = memo(function Composer({
   focusRequest,
   draftRequest,
   onDraftApplied,
+  onCanRecallChange,
+  clearingQueue,
 }: {
   session: SessionSummary
   snapshot: SessionSnapshot
@@ -138,8 +140,10 @@ export const Composer = memo(function Composer({
   onSelectOpened?: () => void
   submitRequest?: number
   focusRequest?: number
-  draftRequest?: { id: string; message: string }
+  draftRequest?: { id: string; message: string; behavior?: MessageBehavior }
   onDraftApplied?: (id: string) => void
+  onCanRecallChange: (available: boolean) => void
+  clearingQueue: boolean
 }) {
   const draftStorageKey = `pi-livecraft.composer-draft.${session.id}`
   const [message, setMessage] = useState(() => readComposerDraft(draftStorageKey))
@@ -249,9 +253,18 @@ export const Composer = memo(function Composer({
     onSelectOpened?.()
   }, [onSelectOpened, requestedSelect, agentOptions.length, onRequestAgentOptions])
 
+  const canRecall = !message && !images.length && !preparingImages && !submitting
+    && dictating === 'idle' && !previewingPrompt && !draftRequest
+  useLayoutEffect(() => onCanRecallChange(canRecall), [canRecall, onCanRecallChange])
+
+  const appliedDraftId = useRef<string | undefined>(undefined)
   useEffect(() => {
-    if (!draftRequest) return
-    setDraftMessage(draftRequest.message)
+    if (!draftRequest || draftRequest.id === appliedDraftId.current) return
+    appliedDraftId.current = draftRequest.id
+    // A recall can finish after a session switch, or recover unexpected text from another client.
+    const existing = draftRequest.behavior ? messageRef.current : ''
+    setDraftMessage(existing ? `${existing}\n\n${draftRequest.message}` : draftRequest.message)
+    if (draftRequest.behavior) setBehavior(draftRequest.behavior)
     textareaRef.current?.focus()
     onDraftApplied?.(draftRequest.id)
   }, [draftRequest, onDraftApplied])
@@ -401,7 +414,7 @@ export const Composer = memo(function Composer({
   /** Sends text and images in the same RPC command, restoring the draft on failure. */
   async function submit(event: FormEvent): Promise<void> {
     event.preventDefault()
-    if (dictating === 'transcribing') return
+    if (clearingQueue || submitting || dictating === 'transcribing') return
     const draft = dictating === 'recording' ? await transcribeDraft() : messageRef.current
     const nextMessage = draft.trim()
     if (preparingImages || (!nextMessage && images.length === 0)) return
@@ -572,6 +585,7 @@ export const Composer = memo(function Composer({
   return (
     <form
       className={`composer${previewingPrompt ? ' previewing-prompt' : ''}`}
+      inert={clearingQueue}
       onSubmit={(event) => void submit(event)}
       ref={formRef}
     >

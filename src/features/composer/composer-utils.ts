@@ -1,11 +1,13 @@
+import { isObject } from '../../../shared/is-object.ts'
 import type { JsonObject } from '../../../shared/types.ts'
+import { queuedPrompts, type PendingPrompt } from '../conversation/message-reconciliation.ts'
 
 /** Makes technical values readable in composer labels without changing RPC values. */
 export function capitalizeLabel(value: string): string {
   return value ? `${value[0].toUpperCase()}${value.slice(1)}` : value
 }
 
-export { isObject } from '../../../shared/is-object.ts'
+export { isObject }
 
 export function formatTokens(value: number): string {
   return value >= 1000 ? `${Math.round(value / 1000)}k` : String(value)
@@ -37,6 +39,38 @@ export function promptDelivery(
   if (!streaming) return { abort: false }
   if (behavior === 'interrupt') return { abort: true }
   return { abort: false, streamingBehavior: behavior }
+}
+
+/** Pi only clears both queues together. Check the live count and trust the actual removal, not the preview. */
+export async function clearQueuedPrompt(
+  prompt: PendingPrompt,
+  send: (command: JsonObject) => Promise<JsonObject>,
+  stillCurrent: () => boolean,
+): Promise<'removed' | 'delivered' | PendingPrompt[]> {
+  const state = await send({ type: 'get_state' })
+  if (!isObject(state.data) || state.success === false || !stillCurrent())
+    throw new Error('Could not confirm the queued message. Check the queue and try again.')
+  if (state.data.pendingMessageCount === 0) return 'delivered'
+  if (state.data.pendingMessageCount !== 1)
+    throw new Error('Only a single queued message can be edited or cancelled.')
+
+  const { data, success, error } = await send({ type: 'clear_queue' })
+  if (
+    success === false || !isObject(data) || !Array.isArray(data.steering)
+    || !Array.isArray(data.followUp)
+  )
+    throw new Error(
+      typeof error === 'string' ? error : 'Could not confirm removal of the queued message.',
+    )
+  const removed = queuedPrompts(data.steering, data.followUp)
+  if (!removed.length) return 'delivered'
+  if (
+    removed.length === 1 && removed[0].behavior === prompt.behavior
+    && removed[0].message === prompt.message
+  )
+    return 'removed'
+  // Another client changed the queue between the two RPCs. Recover its text rather than silently discarding it.
+  return removed
 }
 
 /** Prepends the local compact command when Pi does not already expose it in the snapshot. */

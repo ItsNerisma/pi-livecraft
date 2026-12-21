@@ -13,6 +13,7 @@ import {
   conversationMessageEntries,
   pendingPromptsAfterSnapshot,
   queuedPrompts,
+  reconcilePromptQueue,
   settleLiveMessage,
   shareHistoryMessages,
   startLiveAssistantMessage,
@@ -228,7 +229,7 @@ export function useConversationRuntime(
           Array.isArray(event.followUp) ? event.followUp : [],
         )
         const version = ++queueUpdateVersionRef.current
-        setPendingPrompts((current) => queue.length >= current.length ? queue : current)
+        setPendingPrompts((current) => reconcilePromptQueue(current, queue))
         // A dequeue can precede the history write. Keep the placeholder until delivery,
         // then prune cancelled prompts without restoring any the snapshot already consumed.
         void refreshSnapshot(sessionId).finally(() => {

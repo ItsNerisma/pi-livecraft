@@ -43,7 +43,12 @@ import { isObject } from '../shared/is-object.ts'
 import { Composer } from './features/composer/Composer.tsx'
 import { GoalBanner } from './features/composer/GoalBanner.tsx'
 import { goalCommandAvailable, goalSummary } from './features/composer/goal-mode.ts'
-import { promptDelivery, type MessageBehavior } from './features/composer/composer-utils.ts'
+import {
+  clearQueuedPrompt,
+  promptDelivery,
+  type MessageBehavior,
+} from './features/composer/composer-utils.ts'
+import type { PendingPrompt } from './features/conversation/message-reconciliation.ts'
 import { DictationSetupDialog } from './features/composer/DictationSetupDialog.tsx'
 import {
   readDictationPreferences,
@@ -215,8 +220,10 @@ function App() {
   const [submitRequest, setSubmitRequest] = useState(0)
   const [focusComposerRequest, setFocusComposerRequest] = useState(0)
   const [composerDraftRequest, setComposerDraftRequest] = useState<
-    { id: string; message: string; sessionId: string }
+    { id: string; message: string; sessionId: string; behavior?: PendingPrompt['behavior'] }
   >()
+  const [canRecallPrompt, setCanRecallPrompt] = useState(false)
+  const [clearingQueue, setClearingQueue] = useState(false)
   const [scrollToBottomRequest, setScrollToBottomRequest] = useState(0)
   const [conversationNavigation, setConversationNavigation] = useState<
     { id: number; target: SessionAnalysisTarget }
@@ -1012,6 +1019,47 @@ function App() {
     if (command.type === 'compact') showToast('notice', 'Session compacted.')
     return result
   }, [refreshSnapshot, selectedId, showToast])
+  const queuedText = pendingPrompts.length === 1 && pendingPrompts[0].localText === 'queued'
+      && piConnection === 'connected'
+    ? pendingPrompts[0]
+    : undefined
+  const queuedTextRef = useRef(queuedText)
+  queuedTextRef.current = queuedText
+
+  async function handleQueueAction(action: 'edit' | 'cancel'): Promise<void> {
+    if (!queuedText || clearingQueue || (action === 'edit' && !canRecallPrompt)) return
+    setClearingQueue(true)
+    try {
+      const result = await clearQueuedPrompt(
+        queuedText,
+        (command) => sendPiCommand(selectedId, command),
+        () => selectedIdRef.current === selectedId && queuedTextRef.current === queuedText,
+      )
+      removePendingPrompt(queuedText)
+      if (result === 'delivered') {
+        showToast('notice', 'This message is no longer in the queue.')
+        return
+      }
+      if (result !== 'removed' || action === 'edit') {
+        const recalled = result === 'removed' ? [queuedText] : result
+        setComposerDraftRequest({
+          id: crypto.randomUUID(),
+          sessionId: selectedId,
+          message: recalled.map((prompt) => prompt.message).join('\n\n'),
+          behavior: recalled[0].behavior,
+        })
+        if (result !== 'removed')
+          showToast(
+            'error',
+            'The queue changed. Removed text was recovered in the draft. Review it before sending.',
+          )
+      }
+    } catch (cause) {
+      handleConversationError(cause)
+    } finally {
+      setClearingQueue(false)
+    }
+  }
   /** Sends the current draft with the behavior supported by the active session. */
   const handleComposerSend = useCallback(
     async (
@@ -1035,9 +1083,14 @@ function App() {
       }
       if (delivery.streamingBehavior) command.streamingBehavior = delivery.streamingBehavior
       const composerSessionIsSelected = selectedIdRef.current === selectedId
-      const pending = composerSessionIsSelected && delivery.streamingBehavior
-        ? { behavior: delivery.streamingBehavior, message }
-        : undefined
+      const pending: PendingPrompt | undefined =
+        composerSessionIsSelected && delivery.streamingBehavior
+          ? {
+            behavior: delivery.streamingBehavior,
+            message,
+            localText: !startingGoal && !images.length && message ? 'sending' : undefined,
+          }
+          : undefined
       if (pending) addPendingPrompt(pending)
       const optimisticId = composerSessionIsSelected && !pending && !isCommand
         ? addOptimisticUserMessage(message)
@@ -1535,7 +1588,12 @@ function App() {
                           onError={(cause) => showToast('error', messageOf(cause))}
                         />
                       )}
-                      <PromptQueue prompts={pendingPrompts} />
+                      <PromptQueue
+                        prompts={pendingPrompts}
+                        onAction={queuedText ? handleQueueAction : undefined}
+                        canEdit={canRecallPrompt && !goalArmed}
+                        busy={clearingQueue}
+                      />
                     </div>
                     <Composer
                       key={selectedSession.id}
@@ -1555,6 +1613,8 @@ function App() {
                         ? composerDraftRequest
                         : undefined}
                       onDraftApplied={markComposerDraftApplied}
+                      onCanRecallChange={setCanRecallPrompt}
+                      clearingQueue={clearingQueue}
                       showAgentSelector={snapshotSessionId !== selectedSession.id
                         || snapshot.commands.some((command) => command.name === 'agent')}
                       running={agentTurnRunning}

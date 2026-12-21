@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  clearQueuedPrompt,
   ensureCompactCommand,
   isCommandDraft,
   isCompactCommandDraft,
@@ -23,6 +24,44 @@ test('starts a plain run when Pi is idle, whatever the selected behavior', () =>
   for (const behavior of ['steer', 'interrupt', 'followUp'] as const) {
     assert.deepEqual(promptDelivery(behavior, false), { abort: false })
   }
+})
+
+test('clears only a still-current single prompt, without aborting or resending', async () => {
+  const prompt = { behavior: 'followUp', message: 'Later' } as const
+  const commands: unknown[] = []
+  const clear = (count: number, current: boolean) =>
+    clearQueuedPrompt(prompt, async ({ type }) => {
+      commands.push(type)
+      return type === 'get_state'
+        ? { data: { pendingMessageCount: count } }
+        : { data: { steering: [], followUp: ['Later'] } }
+    }, () => current)
+  assert.equal(await clear(1, true), 'removed')
+  assert.deepEqual(commands, ['get_state', 'clear_queue'])
+  commands.length = 0
+  assert.equal(await clear(0, true), 'delivered')
+  await assert.rejects(clear(2, true), /single/)
+  await assert.rejects(clear(1, false), /confirm/)
+  assert.deepEqual(commands, ['get_state', 'get_state', 'get_state'])
+})
+
+test('does not recall an already delivered message or discard unexpected removals', async () => {
+  const prompt = { behavior: 'steer', message: 'Now' } as const
+  const clear = (data: unknown) =>
+    clearQueuedPrompt(prompt, async ({ type }) => ({
+      data: type === 'get_state' ? { pendingMessageCount: 1 } : data,
+    }), () => true)
+  assert.equal(await clear({ steering: ['Now'], followUp: [] }), 'removed')
+  assert.equal(await clear({ steering: [], followUp: [] }), 'delivered')
+  assert.deepEqual(await clear({ steering: [], followUp: ['Now'] }), [{
+    behavior: 'followUp',
+    message: 'Now',
+  }])
+  assert.deepEqual(await clear({ steering: ['Now'], followUp: ['Later'] }), [prompt, {
+    behavior: 'followUp',
+    message: 'Later',
+  }])
+  await assert.rejects(clear({}), /confirm removal/)
 })
 
 test('detects only slash commands exposed by Pi', () => {

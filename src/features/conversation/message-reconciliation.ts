@@ -11,6 +11,25 @@ export type AssistantTurnPart = { kind: 'message'; message: JsonObject } | {
 export interface PendingPrompt {
   behavior: 'steer' | 'followUp'
   message: string
+  /** Pi's queue events omit attachments. Only a matching local text send can be recalled. */
+  localText?: 'sending' | 'queued'
+}
+
+/** Keep a dequeued preview until history catches up, but revoke its actions immediately. */
+export function reconcilePromptQueue(
+  current: PendingPrompt[],
+  queue: PendingPrompt[],
+): PendingPrompt[] {
+  const previous = current[0]
+  if (current.length === 1 && previous.localText) {
+    if (!queue.length) return [{ behavior: previous.behavior, message: previous.message }]
+    if (
+      queue.length === 1 && queue[0].behavior === previous.behavior
+      && queue[0].message === previous.message
+    )
+      return previous.localText === 'queued' ? current : [{ ...previous, localText: 'queued' }]
+  }
+  return queue.length >= current.length ? queue : current
 }
 
 /** Pi reports both queues in full and delivers steering before follow-ups. */

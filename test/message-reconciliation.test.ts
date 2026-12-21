@@ -7,6 +7,7 @@ import {
   pendingPromptsAfterSnapshot,
   queuedPrompts,
   reconcileLiveMessages,
+  reconcilePromptQueue,
   renderedConversationEntries,
   sameAssistantMessage,
   sameMessage,
@@ -251,6 +252,27 @@ test('matches user messages when Pi returns content as an array', () => {
     ),
     true,
   )
+})
+
+test('only confirms a matching local text send, and disables recall before a dequeue reaches history', () => {
+  const preview = queuedPrompts(['Continue'], [])
+  const local = [{ ...preview[0], localText: 'sending' as const }]
+  const confirmed = reconcilePromptQueue(local, preview)
+  assert.equal(confirmed[0].localText, 'queued')
+  assert.equal(reconcilePromptQueue(confirmed, preview), confirmed)
+  assert.deepEqual(reconcilePromptQueue(confirmed, []), preview)
+  // Replayed events and messages with attachments have no local text marker.
+  assert.equal(reconcilePromptQueue([], preview)[0].localText, undefined)
+  assert.equal(reconcilePromptQueue(preview, preview)[0].localText, undefined)
+  for (
+    const queue of [
+      queuedPrompts([], ['Continue']),
+      queuedPrompts(['Other'], []),
+      queuedPrompts(['Continue'], ['Later']),
+    ]
+  ) {
+    assert.equal(reconcilePromptQueue(local, queue).some((entry) => entry.localText), false)
+  }
 })
 
 test('retires a queued prompt in the same snapshot that first displays its user message', () => {

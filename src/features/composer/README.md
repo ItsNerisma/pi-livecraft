@@ -18,7 +18,7 @@ All data arrives through props. The Composer never calls the backend directly.
 |---|---|
 | `Composer.tsx` | Form, textarea, images, slash-commands, send/stop, assembly |
 | `composer.css` | Composer layout, including the compact toolbar when the sidebars leave little room |
-| `PromptQueue.tsx` | Expandable steering and follow-up previews above the form until Pi delivers them |
+| `PromptQueue.tsx` | Expandable steering and follow-up previews, with edit and cancel actions for a single confirmed local text prompt |
 | `composer-images.ts` | Image paste, resize, compress (`maxComposerImages` = 4) |
 | `composer-dictation.ts` | Microphone recording, `pi-livecraft.dictation` preferences |
 | `DictationSetupDialog.tsx` | Guided whisper.cpp setup: prerequisite checklist, copiable command, model download |
@@ -69,3 +69,10 @@ current draft through `onSavePrompt()`.
 
 Each session has one draft in `localStorage`. Drafts are cleared on successful
 send and restored on failure.
+
+Editing a queued prompt first removes it from Pi, then focuses the empty composer with the
+original text and delivery mode. It never resends automatically. An existing draft blocks
+editing, not cancellation. Pi's `clear_queue` clears **both** queues and returns only text,
+so actions require one matching local text-only send confirmed by `queue_update`. The live
+count is rechecked before clearing. This is not atomic across clients: if Pi returns unexpected
+messages, their text is recovered in the draft for review.
