@@ -9,29 +9,30 @@
 
 :root {
   /* ── 8 source colours (overridden by JS for custom themes) ── */
-  --canvas: #fafafc;
+  --canvas: #f3f5f6;
   --surface: #ffffff;
-  --ink: #1d2924;
-  --accent: #23776d;
-  --secondary: #6851a4;
-  --success: #28734b;
-  --warning: #b8860b;
-  --danger: #a13f37;
+  --ink: #1e292f;
+  --accent: #087765;
+  --secondary: #7055a6;
+  --success: #16784e;
+  --warning: #986103;
+  --danger: #bf4947;
 
   /* ── Derived neutrals ── */
   --surface-raised: color-mix(in srgb, var(--surface) 92%, var(--canvas));
-  --sidebar: color-mix(in srgb, var(--canvas) 96%, var(--ink));
-  --muted: color-mix(in srgb, var(--ink) 55%, var(--canvas));
-  --subtle: color-mix(in srgb, var(--ink) 42%, var(--canvas));
-  --line: color-mix(in srgb, var(--ink) 12%, var(--canvas));
-  --panel-line: color-mix(in srgb, var(--ink) 4%, var(--canvas));
-  --line-strong: color-mix(in srgb, var(--ink) 20%, var(--canvas));
+  --sidebar: var(--canvas);
+  --muted: color-mix(in srgb, var(--ink) 67%, var(--surface));
+  --subtle: color-mix(in srgb, var(--ink) 58%, var(--surface));
+  --line: color-mix(in srgb, var(--ink) 12%, var(--surface));
+  --panel-line: var(--line);
+  --line-strong: color-mix(in srgb, var(--ink) 22%, var(--surface));
+  --hover: color-mix(in srgb, var(--ink) 5%, transparent);
 
   /* ── Derived accent variants ── */
   --accent-hover: color-mix(in srgb, var(--accent) 78%, var(--ink));
   --accent-soft: color-mix(in srgb, var(--accent) 12%, var(--surface));
   /* Scrollbar thumb, shared by the pseudo-elements and the standard API. */
-  --scrollbar-thumb: color-mix(in srgb, var(--accent) 50%, var(--surface));
+  --scrollbar-thumb: color-mix(in srgb, var(--ink) 26%, var(--surface));
 
   /* ── Derived secondary ── */
   --secondary-soft: color-mix(in srgb, var(--secondary) 10%, var(--surface));
@@ -61,14 +62,14 @@
 }
 
 [data-theme="dark"] {
-  --canvas: #171c1a;
-  --surface: #1e2422;
-  --ink: #dde3e0;
-  --accent: #4fb9ab;
-  --secondary: #9d91d4;
-  --success: #59ba7c;
-  --warning: #d6aa45;
-  --danger: #e26e63;
+  --canvas: #121519;
+  --surface: #191d21;
+  --ink: #e7ecee;
+  --accent: #62d5bd;
+  --secondary: #b8a4ed;
+  --success: #76d3a0;
+  --warning: #e1b870;
+  --danger: #f58d89;
   --file-icon-blue: #519aba;
   --file-icon-green: #8dc149;
   --file-icon-yellow: #cbcb41;
@@ -77,9 +78,8 @@
   --file-icon-purple: #a074c4;
   --file-icon-pink: #f55385;
   --file-icon-slate: #6d8086;
-  --sidebar: color-mix(in srgb, var(--canvas) 90%, var(--ink));
   --on-accent: #000000;
-  --on-danger: #ffffff;
+  --on-danger: #000000;
   color-scheme: dark;
 }
 
@@ -124,39 +124,55 @@ button:disabled, select:disabled {
 
 .app-shell {
   display: grid;
-  grid-template-columns: var(--workspace-sidebar-width, 272px) minmax(0, 1fr);
+  --projects-width: var(--workspace-sidebar-width, 272px);
+  --tools-width: 48px;
+  /* Leave room for the composer when both resizable panels are wide. */
+  grid-template-columns:
+    var(--projects-width) minmax(0, 1fr)
+    min(var(--tools-width), 100% - var(--projects-width) - 370px);
   height: 100dvh;
   overflow: hidden;
   background: var(--canvas);
   color: var(--ink);
 }
 .app-shell.right-sidebar-visible {
-  grid-template-columns:
-    var(--workspace-sidebar-width, 272px) minmax(0, 1fr)
-    calc(var(--right-sidebar-width, 300px) + 48px);
-}
-.app-shell.right-sidebar-collapsed {
-  grid-template-columns:
-    var(--workspace-sidebar-width, 272px) minmax(0, 1fr) 48px;
+  --tools-width: var(--right-sidebar-width, 300px);
 }
 .app-shell.workspace-sidebar-collapsed {
-  grid-template-columns: 0 minmax(0, 1fr);
+  --projects-width: 0px;
 }
-.app-shell.workspace-sidebar-collapsed.right-sidebar-visible {
-  grid-template-columns:
-    0 minmax(0, 1fr) calc(var(--right-sidebar-width, 300px) + 48px);
+.app-shell.focus-mode {
+  --projects-width: 0px;
+  --tools-width: 0px;
 }
-.app-shell.workspace-sidebar-collapsed.right-sidebar-collapsed {
-  grid-template-columns: 0 minmax(0, 1fr) 48px;
+.app-shell.focus-mode > :is(.sidebar, .right-sidebar) {
+  display: none;
+}
+.app-shell.focus-mode > .workspace {
+  grid-column: 2;
 }
 
 .workspace {
+  --thread-gutter: 28px;
+  container-type: inline-size;
   position: relative;
-  display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
+  display: flex;
+  flex-direction: column;
   min-width: 0;
   min-height: 0;
   background: var(--surface);
+}
+
+/* The transcript takes the remaining height; the composer shrinks its context pane when space is tight. */
+.workspace > :is(.conversation-shell, .session-transcript) {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+/* Measure both columns against the workspace, not the scrollport minus its scrollbar. */
+.conversation-content, .composer-area {
+  width: min(900px, 100cqi - 2 * var(--thread-gutter));
+  margin-inline: auto;
 }
 
 /* ── Dark mode overrides (colour values derived from palette variables) ── */
@@ -165,202 +181,15 @@ button:disabled, select:disabled {
   --shadow: 0 8px 24px rgb(0 0 0 / 24%);
   --shadow-soft: 0 3px 10px rgb(0 0 0 / 18%);
 
-  /* ── sidebar / workspace ── */
-  .sidebar-action:hover,
-  .sidebar-action:focus-visible {
-    background: color-mix(in srgb, var(--ink) 6%, transparent);
-  }
-  .session-item:hover {
-    background: color-mix(in srgb, var(--accent) 10%, transparent);
-  }
-  .session-item.selected {
-    border-color: color-mix(in srgb, var(--accent) 55%, transparent);
-  }
-  .new-session:not(:disabled) {
-    box-shadow:
-      0 2px 0 color-mix(in srgb, var(--accent-hover) 35%, black),
-      0 5px 10px rgb(0 0 0 / 18%);
-  }
-  .new-session:hover:not(:disabled) {
-    box-shadow:
-      0 1px 0 color-mix(in srgb, var(--accent-hover) 25%, black),
-      0 4px 8px rgb(0 0 0 / 20%);
-  }
-
-  /* ── composer ── */
-  .composer:focus-within {
-    border-color: transparent;
-    box-shadow:
-      0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent),
-      var(--shadow-soft);
-  }
-  .composer-image {
-    background: color-mix(in srgb, var(--surface) 70%, var(--canvas));
-  }
-  .composer textarea::placeholder {
-    color: var(--muted);
-  }
-  .composer-footer {
-    background: var(--surface-raised);
-  }
-  .composer-select:hover,
-  .icon-button:hover:not(:disabled) {
-    border-color: color-mix(in srgb, var(--line-strong) 70%, var(--canvas));
-  }
-  .composer-select.agent:hover,
-  .composer-select.agent[data-state="open"] {
-    border-color: color-mix(in srgb, var(--accent) 40%, var(--canvas));
-  }
-  .composer-select.model:hover,
-  .composer-select.model[data-state="open"] {
-    border-color: color-mix(in srgb, var(--secondary) 40%, var(--canvas));
-  }
-  .composer-select.thinking:hover,
-  .composer-select.thinking[data-state="open"] {
-    border-color: color-mix(in srgb, var(--warning) 50%, var(--canvas));
-  }
-  .composer-toggle:hover {
-    border-color: color-mix(in srgb, var(--line-strong) 70%, var(--canvas));
-  }
-  .composer-toggle.active {
-    border-color: color-mix(in srgb, var(--accent) 40%, var(--canvas));
-    color: var(--accent-hover);
-  }
-  .composer-select.command .composer-select-icon {
-    color: var(--accent);
-  }
-  .composer-select.behavior .composer-select-icon {
-    color: var(--secondary);
-  }
-  .composer-select-content {
-    box-shadow: var(--shadow-soft);
-  }
-  .composer-select-content.model {
-    border-color: color-mix(in srgb, var(--secondary) 40%, var(--canvas));
-  }
-  .composer-select-content.thinking {
-    border-color: color-mix(in srgb, var(--warning) 50%, var(--canvas));
-  }
-  .composer-select-content.agent {
-    border-color: color-mix(in srgb, var(--accent) 40%, var(--canvas));
-  }
-  .composer-select-option[data-highlighted] {
-    background: color-mix(in srgb, var(--ink) 6%, var(--surface));
-  }
-  .composer-select-option[data-state="checked"] {
-    color: var(--accent-hover);
-  }
-  .composer-select-option[data-state="checked"][data-highlighted] {
-    background: color-mix(in srgb, var(--accent) 22%, var(--surface));
-  }
-  .icon-button.send {
-    box-shadow: 0 2px 0 color-mix(in srgb, var(--accent-hover) 35%, black);
-  }
-
   /* ── conversation ── */
-  .chat-detail-toggle.active {
-    border-color: var(--accent);
-    color: var(--accent-hover);
-  }
   .slash-command-item:hover,
   .slash-command-item.selected {
     color: var(--accent-hover);
-  }
-  .content pre {
-    background: var(--surface);
-  }
-  .reasoning pre {
-    background: var(--surface);
-  }
-  .content :not(pre) > code {
-    background: var(--surface-raised);
-  }
-  .user .content pre {
-    background: color-mix(in srgb, var(--canvas) 80%, var(--ink));
-  }
-  .tool-call {
-    border-color: color-mix(in srgb, var(--accent) 32%, var(--line-strong));
-    background: color-mix(in srgb, var(--accent) 8%, var(--surface));
-    color: color-mix(in srgb, var(--ink) 88%, var(--muted));
-  }
-  .tool-call.error {
-    border-color: color-mix(in srgb, var(--danger) 40%, var(--canvas));
-    color: color-mix(in srgb, var(--danger) 80%, var(--surface));
-  }
-  .tool-call-heading:not(:disabled):hover {
-    background: color-mix(in srgb, var(--accent) 10%, transparent);
-  }
-  .tool-call-content {
-    border-top-color: color-mix(in srgb, var(--ink) 14%, transparent);
-    background: color-mix(
-      in srgb,
-      var(--accent) 2%,
-      color-mix(in srgb, var(--surface) 95%, var(--canvas))
-    );
-  }
-  .tool-call-raw-args {
-    border-top-color: color-mix(in srgb, var(--ink) 14%, transparent);
-    background: color-mix(
-      in srgb,
-      var(--accent) 2%,
-      color-mix(in srgb, var(--surface) 95%, var(--canvas))
-    );
-  }
-  .tool-call-writing {
-    border-top-color: color-mix(in srgb, var(--ink) 10%, transparent);
-    background: color-mix(in srgb, var(--ink) 10%, transparent);
-  }
-  .tool-call-preview {
-    background: color-mix(
-      in srgb,
-      var(--accent) 2%,
-      color-mix(in srgb, var(--surface) 95%, var(--canvas))
-    );
-  }
-  .tool-call-preview:hover {
-    background: color-mix(
-      in srgb,
-      var(--accent) 4%,
-      color-mix(in srgb, var(--surface) 91%, var(--canvas))
-    );
-  }
-  .tool-call-edit-change {
-    border-color: color-mix(in srgb, var(--ink) 18%, transparent);
-  }
-  .tool-call-edit-change h4 {
-    background: color-mix(in srgb, var(--ink) 8%, transparent);
-  }
-  .tool-call-edit-line > span,
-  .tool-call-edit-line > i {
-    color: var(--subtle);
-  }
-  .tool-call-edit-line.removed {
-    background: var(--danger-soft);
-    color: color-mix(in srgb, var(--danger) 80%, var(--surface));
-  }
-  .tool-call-edit-line.removed > span,
-  .tool-call-edit-line.removed > i {
-    color: color-mix(in srgb, var(--danger) 60%, var(--surface));
-  }
-  .tool-call-edit-line.added {
-    background: color-mix(in srgb, var(--success) 13%, var(--canvas));
-    color: color-mix(in srgb, var(--success) 80%, var(--surface));
-  }
-  .tool-call-edit-line.added > span,
-  .tool-call-edit-line.added > i {
-    color: var(--success);
   }
   .tool-call-markdown-preview :not(pre) > code {
     background: color-mix(in srgb, var(--ink) 12%, transparent);
   }
   .tool-call-markdown-preview pre {
-    background: color-mix(in srgb, var(--ink) 14%, transparent);
-    border-color: color-mix(in srgb, var(--ink) 14%, transparent);
-  }
-  .tool-call-markdown :not(pre) > code {
-    background: color-mix(in srgb, var(--ink) 12%, transparent);
-  }
-  .tool-call-markdown pre {
     background: color-mix(in srgb, var(--ink) 14%, transparent);
     border-color: color-mix(in srgb, var(--ink) 14%, transparent);
   }
@@ -372,25 +201,12 @@ button:disabled, select:disabled {
   }
 
   /* ── dialogs ── */
-  .ask-user-question-heading {
-    background: var(--sidebar);
-  }
-  .ask-user-question-tabs button:hover {
-    background: color-mix(in srgb, var(--surface) 70%, var(--canvas));
-  }
-  .ask-user-question-tabs button.active {
-    border-color: var(--accent);
-    color: var(--accent-hover);
-  }
   .ask-user-question-tabs button.answered:not(.active) {
     color: var(--accent-hover);
   }
   .ask-user-question-tabs b {
     background: color-mix(in srgb, var(--success) 13%, var(--canvas));
     color: var(--success);
-  }
-  .ask-user-question-actions {
-    background: var(--sidebar);
   }
   .ask-user-question textarea,
   .modal textarea {
@@ -404,8 +220,7 @@ button:disabled, select:disabled {
   }
 
   /* ── git sidebar ── */
-  .git-refresh:hover,
-  .git-back:hover {
+  .git-refresh:hover {
     background: color-mix(in srgb, var(--surface) 70%, var(--canvas));
   }
   .git-file-item > .git-file-head:hover {
@@ -446,16 +261,6 @@ button:disabled, select:disabled {
   }
   .git-reset:hover:not(:disabled) {
     background: var(--danger-soft);
-  }
-  .git-actions button:hover {
-    background: var(--accent-hover);
-  }
-  .rail-tab:hover:not(:disabled) {
-    background: var(--accent-soft);
-    color: var(--accent);
-  }
-  .rail-tab small {
-    color: var(--accent-hover);
   }
 }
 

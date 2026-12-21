@@ -51,25 +51,25 @@ export interface ThemePreferences {
 // ── Built-in palettes ──────────────────────────────────────────────
 
 const LIGHT_PALETTE: ThemePalette = {
-  canvas: '#fafafc',
+  canvas: '#f3f5f6',
   surface: '#ffffff',
-  ink: '#1d2924',
-  accent: '#23776d',
-  secondary: '#6851a4',
-  success: '#28734b',
-  warning: '#b8860b',
-  danger: '#a13f37',
+  ink: '#1e292f',
+  accent: '#087765',
+  secondary: '#7055a6',
+  success: '#16784e',
+  warning: '#986103',
+  danger: '#bf4947',
 }
 
 const DARK_PALETTE: ThemePalette = {
-  canvas: '#171c1a',
-  surface: '#1e2422',
-  ink: '#dde3e0',
-  accent: '#4fb9ab',
-  secondary: '#9d91d4',
-  success: '#59ba7c',
-  warning: '#d6aa45',
-  danger: '#e26e63',
+  canvas: '#121519',
+  surface: '#191d21',
+  ink: '#e7ecee',
+  accent: '#62d5bd',
+  secondary: '#b8a4ed',
+  success: '#76d3a0',
+  warning: '#e1b870',
+  danger: '#f58d89',
 }
 
 const GIPITY_PALETTE: ThemePalette = {

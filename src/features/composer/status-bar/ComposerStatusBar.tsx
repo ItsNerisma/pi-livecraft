@@ -3,7 +3,7 @@ import type { SessionSummary } from '../../../../shared/types.ts'
 import { SessionInfo } from './SessionInfo.tsx'
 import { SessionStats } from './SessionStats.tsx'
 
-/** Status bar shown below the composer: session name, directory, cost, and context usage. */
+/** Session and context details in the composer footer. */
 export const ComposerStatusBar = memo(function ComposerStatusBar(
   {
     session,
@@ -30,7 +30,7 @@ export const ComposerStatusBar = memo(function ComposerStatusBar(
       {compacting
         ? (
           <div aria-label='Compaction in progress' className='composer-compacting' role='status'>
-            <span aria-hidden='true' className='composer-compacting-spinner' /> Compaction en cours…
+            <span aria-hidden='true' className='composer-compacting-spinner' /> Compacting…
           </div>
         )
         : <SessionInfo name={session.name} cwd={session.cwd} active={running} />}

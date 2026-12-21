@@ -175,6 +175,7 @@ export const Composer = memo(function Composer({
   const [slashFilter, setSlashFilter] = useState('')
   const [slashIndex, setSlashIndex] = useState(-1)
   const [behavior, setBehavior] = useState<MessageBehavior>('steer')
+  const [toolsOpen, setToolsOpen] = useState(false)
   const model = isObject(snapshot.state?.model) ? snapshot.state.model : null
   const currentModel = model && typeof model.id === 'string' && typeof model.provider === 'string'
     ? `${model.provider}/${model.id}`
@@ -237,12 +238,13 @@ export const Composer = memo(function Composer({
       onRequestAgentOptions()
       return
     }
-    setOpenSelect(requestedSelect)
     const trigger = requestedSelect === 'agent'
       ? agentTriggerRef.current
       : requestedSelect === 'model'
       ? modelTriggerRef.current
       : thinkingTriggerRef.current
+    if (trigger && !trigger.getClientRects().length) setToolsOpen(true)
+    setOpenSelect(requestedSelect)
     trigger?.focus()
     onSelectOpened?.()
   }, [onSelectOpened, requestedSelect, agentOptions.length, onRequestAgentOptions])
@@ -661,7 +663,7 @@ export const Composer = memo(function Composer({
           }
         }}
         placeholder='Ask Pi…  / for commands'
-        rows={3}
+        rows={2}
       />
       {suggestion && (
         <section
@@ -712,7 +714,30 @@ export const Composer = memo(function Composer({
       )}
       <div className='composer-footer'>
         <div className='composer-actions'>
-          <div className='composer-tools'>
+          <button
+            aria-controls='composer-tools'
+            aria-expanded={toolsOpen}
+            aria-label='Composer tools'
+            className='icon-button composer-tools-toggle'
+            onClick={() => setToolsOpen((open) => !open)}
+            type='button'
+          >
+            <svg aria-hidden='true' viewBox='0 0 20 20'>
+              <circle cx='4' cy='10' r='1.6' />
+              <circle cx='10' cy='10' r='1.6' />
+              <circle cx='16' cy='10' r='1.6' />
+            </svg>
+          </button>
+          <div id='composer-tools' className={`composer-tools${toolsOpen ? ' open' : ''}`}>
+            <ModelSelect
+              models={snapshot.models}
+              currentModel={currentModel}
+              onCommand={onCommand}
+              onError={onError}
+              open={openSelect === 'model'}
+              onOpenChange={handleModelOpenChange}
+              triggerRef={modelTriggerRef}
+            />
             {goalAvailable && (
               <Tooltip
                 label={goalLocked
@@ -749,15 +774,6 @@ export const Composer = memo(function Composer({
                 triggerRef={agentTriggerRef}
               />
             )}
-            <ModelSelect
-              models={snapshot.models}
-              currentModel={currentModel}
-              onCommand={onCommand}
-              onError={onError}
-              open={openSelect === 'model'}
-              onOpenChange={handleModelOpenChange}
-              triggerRef={modelTriggerRef}
-            />
             <ThinkingSelect
               thinking={thinking}
               onCommand={onCommand}
@@ -778,7 +794,6 @@ export const Composer = memo(function Composer({
               />
             </Tooltip>
 
-            {running && <BehaviorSelect behavior={behavior} onChange={setBehavior} />}
             <Tooltip label='Improve prompt'>
               <ComposerSelect
                 ariaLabel='Improve prompt'
@@ -793,6 +808,7 @@ export const Composer = memo(function Composer({
             </Tooltip>
           </div>
           <div className='composer-primary-actions'>
+            {running && <BehaviorSelect behavior={behavior} onChange={setBehavior} />}
             {running && (
               <Tooltip label='Stop generation'>
                 <button
@@ -854,7 +870,14 @@ export const Composer = memo(function Composer({
                   )
                   : (
                     <svg aria-hidden='true' viewBox='0 0 16 16'>
-                      <path d='m2.5 2.5 11 5.5-11 5.5 1.8-5.1L9 8 4.3 7.6z' />
+                      <path
+                        d='M8 14V2m-5 5 5-5 5 5'
+                        stroke='currentColor'
+                        strokeWidth='1.7'
+                        strokeLinejoin='round'
+                        strokeLinecap='round'
+                        fill='none'
+                      />
                     </svg>
                   )}
               </button>

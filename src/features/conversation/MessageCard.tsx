@@ -10,7 +10,7 @@ import {
   formatDuration,
   formatTokens,
   formatTurnCost,
-  type MessageUsage,
+  type RequestUsage,
 } from './message-usage.ts'
 
 /** Renders a visible protocol message with the default or custom presentation. */
@@ -91,56 +91,43 @@ function DefaultCustomMessage({ message }: { message: JsonObject & { customType?
   )
 }
 
-/** Displays counters billed by Pi for a completed assistant response. */
-export function TurnUsage(
-  { durationMs, timestamp, turnNumber, usage }: {
-    durationMs?: number
-    timestamp?: number
-    turnNumber?: number
-    usage: MessageUsage
-  },
+/** Keep token counters available without interrupting the tool timeline. */
+export function RequestSummary(
+  { summary, timestamp }: { summary: RequestUsage; timestamp?: number },
 ) {
+  const { durationMs, firstTurn, lastTurn, tools, usage } = summary
   const time = timestamp === undefined ? null : new Date(timestamp)
   const clockTime = time && formatClockTime(time)
   return (
-    <dl className='turn-usage'>
-      {turnNumber !== undefined && (
+    <details className='turn-usage'>
+      <summary>
+        <span>
+          {firstTurn === lastTurn ? `Turn ${firstTurn}` : `Turns ${firstTurn}–${lastTurn}`}
+        </span>
+        {tools > 0 && <span>{tools} {tools === 1 ? 'tool' : 'tools'}</span>}
+        {durationMs !== undefined && <span>{formatDuration(durationMs)}</span>}
+        <span>{formatTurnCost(usage.cost)}</span>
+        {time && clockTime && <time dateTime={time.toISOString()}>{clockTime}</time>}
+      </summary>
+      <dl>
         <div>
-          <dt>Turn</dt>
-          <dd>{turnNumber}</dd>
+          <dt>Cache read</dt>
+          <dd>{formatTokens(usage.cacheRead)}</dd>
         </div>
-      )}
-      <div>
-        <dt>Cost</dt>
-        <dd>{formatTurnCost(usage.cost)}</dd>
-      </div>
-      <div>
-        <dt>Cache read</dt>
-        <dd>{formatTokens(usage.cacheRead)}</dd>
-      </div>
-      <div>
-        <dt>Cache miss</dt>
-        <dd>{formatTokens(usage.cacheMiss)}</dd>
-      </div>
-      <div>
-        <dt>Output</dt>
-        <dd>{formatTokens(usage.output)}</dd>
-      </div>
-      {durationMs !== undefined && (
         <div>
-          <dt>Duration</dt>
-          <dd>{formatDuration(durationMs)}</dd>
+          <dt>Cache miss</dt>
+          <dd>{formatTokens(usage.cacheMiss)}</dd>
         </div>
-      )}
-      {time && clockTime && (
         <div>
-          <dt>Time</dt>
-          <dd>
-            <time dateTime={time.toISOString()}>{clockTime}</time>
-          </dd>
+          <dt>Cache write</dt>
+          <dd>{formatTokens(usage.cacheWrite)}</dd>
         </div>
-      )}
-    </dl>
+        <div>
+          <dt>Output</dt>
+          <dd>{formatTokens(usage.output)}</dd>
+        </div>
+      </dl>
+    </details>
   )
 }
 

@@ -17,7 +17,8 @@ All data arrives through props. The Composer never calls the backend directly.
 | Module | Purpose |
 |---|---|
 | `Composer.tsx` | Form, textarea, images, slash-commands, send/stop, assembly |
-| `composer.css` | All composer styles |
+| `composer.css` | Composer layout, including the compact toolbar when the sidebars leave little room |
+| `PromptQueue.tsx` | Expandable steering and follow-up previews above the form until Pi delivers them |
 | `composer-images.ts` | Image paste, resize, compress (`maxComposerImages` = 4) |
 | `composer-dictation.ts` | Microphone recording, `pi-livecraft.dictation` preferences |
 | `DictationSetupDialog.tsx` | Guided whisper.cpp setup: prerequisite checklist, copiable command, model download |
@@ -41,6 +42,7 @@ All data arrives through props. The Composer never calls the backend directly.
   (`pi-livecraft.composer-draft.<sessionId>`).
 - `slashOpen`, `slashFilter`, `slashIndex` — slash-command popover.
 - `openSelect` — which dropdown (agent/model/thinking) is open.
+- `toolsOpen` — expands the compact toolbar. Delivery mode and send/stop stay in the main row; shortcuts reveal a hidden selector before opening it.
 - Goal mode delegates to the [`pi-goal`](https://github.com/Michaelliv/pi-goal) extension and stays hidden when it is not installed. The toggle arms the next message as `/goal <objective>`; the extension owns persistence, continuation, budgets, and completion. Livecraft reads the goal from the `pi-goal` state entries the extension persists on the active branch (`data.goal`), so a goal started from the Pi TUI also appears here, and a clear or completion shows immediately even when pi-goal cannot append its visible `pi-goal-event` message until a later turn. The banner shows the objective while the goal is active or paused, sends `/goal resume` or `/goal clear`, and disappears when the extension reports completion or clearing. The snapshot carries this state, so the selected conversation is re-read whenever pi-goal republishes its status bar.
 - `behavior` — `steer`, `interrupt`, or `followUp`; only visible while Pi is running.
   `steer` and `followUp` travel as `streamingBehavior`; `interrupt` sends `abort`

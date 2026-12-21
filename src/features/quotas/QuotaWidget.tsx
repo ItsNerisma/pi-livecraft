@@ -32,7 +32,6 @@ export function QuotaWidget(
     <>
       <header className='widget-header quota-header'>
         <div>
-          <strong>Quotas</strong>
           <span>{updatedAt ? `Updated ${formatRelativeDate(updatedAt)}` : 'No reading'}</span>
         </div>
         <Tooltip label='Refresh'>

@@ -15,20 +15,18 @@ import {
 import type { JsonObject } from '../../../shared/types.ts'
 import type { Activity } from './activity.ts'
 import type { ConversationStream } from './conversation-stream.ts'
-import { turnUsageByMessage } from './message-usage.ts'
+import { requestUsageByMessage, turnUsageByMessage } from './message-usage.ts'
 import {
   assistantTurnParts,
   indexConversationHistory,
   reconcileLiveMessages,
   renderedConversationEntries,
   type LiveMessage,
-  type PendingPrompt,
 } from './message-reconciliation.ts'
 import { toolCallsInMessage, toolResultInMessage, type ToolExecution } from './tool-protocol.ts'
 import type { SessionAnalysisTarget } from '../session-analysis/session-analysis.ts'
 import { ActivityIndicator } from './ActivityIndicator.tsx'
-import { Markdown } from './Markdown.tsx'
-import { MessageCard, TurnUsage } from './MessageCard.tsx'
+import { MessageCard, RequestSummary } from './MessageCard.tsx'
 import { UserMessageRail } from './UserMessageRail.tsx'
 import { isVisibleConversationMessage } from './message-display.ts'
 import { ToolCallCard } from './ToolCallCard.tsx'
@@ -81,7 +79,6 @@ export function Conversation(
     liveMessages,
     conversationView,
     navigationRequest,
-    pendingPrompts,
     repositoryRoot,
     scrollToBottomRequest,
     sessionId,
@@ -98,7 +95,6 @@ export function Conversation(
     liveMessages: LiveMessage[]
     conversationView: 'simple' | 'semi-detailed' | 'detailed'
     navigationRequest?: { id: number; target: SessionAnalysisTarget }
-    pendingPrompts: PendingPrompt[]
     repositoryRoot?: string | null
     scrollToBottomRequest: number
     sessionId: string
@@ -186,13 +182,11 @@ export function Conversation(
     }
     return ids
   }, [historyResultIds, toolExecutions])
-  const { usagesByMessage, turnNumbers, lastUsageIndex } = useMemo(
+  const { usagesByMessage, summaries, lastUsageIndex } = useMemo(
     () => {
       const usagesByMessage = turnUsageByMessage(allMessages, resolvedCallIds)
-      const turnNumbers = new Map<number, number>()
-      const indexes = [...usagesByMessage.keys()].sort((a, b) => a - b)
-      indexes.forEach((index, i) => turnNumbers.set(index, i + 1))
-      return { usagesByMessage, turnNumbers, lastUsageIndex: indexes.at(-1) ?? -1 }
+      const summaries = requestUsageByMessage(allMessages, usagesByMessage)
+      return { usagesByMessage, summaries, lastUsageIndex: [...summaries.keys()].at(-1) ?? -1 }
     },
     [allMessages, resolvedCallIds],
   )
@@ -432,6 +426,7 @@ export function Conversation(
     conversation.scrollTo({ top: conversation.scrollHeight, behavior })
   }
 
+  let awaitingAssistant = true
   return (
     <div className='conversation-shell'>
       <section
@@ -450,17 +445,25 @@ export function Conversation(
         <div className='conversation-content' ref={conversationContentRef}>
           {renderedMessageEntries.map((entry) => {
             const { message } = entry
+            if (message.role === 'user') awaitingAssistant = true
+            const byline = awaitingAssistant && message.role === 'assistant' && (
+              <div className='assistant-byline'>
+                <span aria-hidden='true'>π</span> Pi
+                {typeof message.model === 'string' && <small>{message.model}</small>}
+              </div>
+            )
             if (entry.source === 'history') {
               const index = entry.historyIndex
               const calls = toolCallsInMessage(message).filter((call) =>
                 showToolCalls || completedPlansByCallId.has(call.id)
               )
-              const usage = usagesByMessage.get(index)
+              const summary = summaries.get(index)
               const planForTurn = visiblePlans.get(index)
               const planKey = planForTurn ? JSON.stringify(planForTurn.plan) : undefined
               const planAlreadyFollowsCall = planKey !== undefined
                 && completedPlanPayloads.has(planKey)
               if (!isVisibleConversationMessage(message) && calls.length === 0) return null
+              if (byline) awaitingAssistant = false
               return (
                 <div
                   className={highlightedTarget === `message:${index}`
@@ -469,6 +472,7 @@ export function Conversation(
                   data-message-index={index}
                   key={entry.key}
                 >
+                  {byline}
                   {isVisibleConversationMessage(message) && (
                     <MessageCard message={message} onError={onError} onFork={onFork} />
                   )}
@@ -521,16 +525,12 @@ export function Conversation(
                       placement='conversation'
                     />
                   )}
-                  {usage && (
-                    <TurnUsage
-                      durationMs={typeof message.durationMs === 'number'
-                        ? message.durationMs
-                        : undefined}
+                  {summary && !(agentTurnRunning && index === currentTurnUsageIndex) && (
+                    <RequestSummary
+                      summary={summary}
                       timestamp={typeof message.timestamp === 'number'
                         ? message.timestamp
                         : undefined}
-                      turnNumber={turnNumbers.get(index)}
-                      usage={usage}
                     />
                   )}
                 </div>
@@ -543,6 +543,7 @@ export function Conversation(
               showToolCalls || completedPlansByCallId.has(call.id)
             )
             if (!isVisibleConversationMessage(message) && renderableCalls.length === 0) return null
+            if (byline) awaitingAssistant = false
             return (
               <div
                 className={`conversation-entry${
@@ -551,6 +552,7 @@ export function Conversation(
                 data-message-key={entry.key}
                 key={entry.key}
               >
+                {byline}
                 {parts.map((part) => {
                   if (part.kind === 'message')
                     return isVisibleConversationMessage(part.message)
@@ -652,21 +654,7 @@ export function Conversation(
                 </Fragment>
               )
             })}
-          {pendingPrompts.map(({ message, behavior }, index) => (
-            <article
-              className='message user pending-steering conversation-entry'
-              key={`${behavior}-${message}-${index}`}
-            >
-              <div className='content'>
-                <Markdown>{message || 'Image attached'}</Markdown>
-              </div>
-              <span className='pending-steering-status' role='status'>
-                <i aria-hidden='true' />
-                {behavior === 'steer' ? 'Waiting to steer…' : 'Waiting for the turn to finish…'}
-              </span>
-            </article>
-          ))}
-          {visibleMessages.length === 0 && live.pending.length === 0 && pendingPrompts.length === 0
+          {visibleMessages.length === 0 && live.pending.length === 0 && !activity
             && (
               <div className='empty-conversation'>
                 <span aria-hidden='true' className='brand-mark large'>π</span>

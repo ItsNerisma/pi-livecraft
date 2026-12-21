@@ -419,6 +419,7 @@ function GitFileDisclosure(
 function GitFileRow({ file }: { file: GitSnapshot['files'][number] }) {
   const fileIcon = resolveFileIcon(file.path)
   const statusLabel = gitStatusLabel(file.status)
+  const separator = file.path.lastIndexOf('/')
 
   return (
     <>
@@ -438,7 +439,10 @@ function GitFileRow({ file }: { file: GitSnapshot['files'][number] }) {
         </span>
       </Tooltip>
       <Tooltip label={file.path}>
-        <span className='git-file-path'>{file.path}</span>
+        <span className='git-file-path'>
+          <strong>{file.path.slice(separator + 1)}</strong>
+          {separator > 0 && <small>{file.path.slice(0, separator)}</small>}
+        </span>
       </Tooltip>
       <span className='git-file-counts'>
         <b>+{file.additions ?? '—'}</b>

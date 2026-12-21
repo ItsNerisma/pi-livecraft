@@ -379,10 +379,20 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
               ref={selected ? selectedSessionRef : undefined}
               type='button'
             >
-              {indicator && <SessionStatusIndicator status={indicator} />}
-              <span>
+              {indicator
+                ? <SessionStatusIndicator status={indicator} />
+                : <span aria-hidden='true' className='session-dot' />}
+              <span className='session-item-copy'>
                 <strong>{sessionLabel}</strong>
               </span>
+              {recentSession.updatedAt > 0 && (
+                <time
+                  className='session-time'
+                  dateTime={new Date(recentSession.updatedAt).toISOString()}
+                >
+                  {sessionAge(recentSession.updatedAt)}
+                </time>
+              )}
             </button>
           </Tooltip>
           {mobile && (
@@ -468,23 +478,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
       />
       <div className='brand'>
         <span className='brand-mark'>π</span>
-        <div>
-          <strong>Pi Livecraft</strong>
-          <small>Local workspaces</small>
-        </div>
-        <Tooltip label='Settings'>
-          <button
-            aria-label='Open settings'
-            className='settings-button'
-            onClick={() => {
-              onMobileClose()
-              onOpenSettings()
-            }}
-            type='button'
-          >
-            <SettingsIcon />
-          </button>
-        </Tooltip>
+        <strong className='brand-name'>Pi Livecraft</strong>
         <Tooltip label={mobile ? 'Close session sidebar' : 'Collapse session sidebar'}>
           <button
             aria-expanded={true}
@@ -498,47 +492,51 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
           </button>
         </Tooltip>
       </div>
-      <button
-        className='new-session'
-        onClick={() => {
-          onMobileClose()
-          onNewSession()
-        }}
-        type='button'
-      >
-        ＋ New workspace
-      </button>
-      {groups.length > 0 && (
-        <div className='workspace-search' role='search'>
-          <SearchIcon />
-          <input
-            aria-label='Search workspaces'
-            className='workspace-search-input'
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key !== 'Escape' || !query) return
-              event.preventDefault()
-              setQuery('')
-            }}
-            placeholder='Search workspaces'
-            type='text'
-            value={query}
-          />
-          {query && (
-            <Tooltip label='Clear search'>
-              <button
-                aria-label='Clear workspace search'
-                className='workspace-search-clear'
-                onClick={() => setQuery('')}
-                type='button'
-              >
-                ✕
-              </button>
-            </Tooltip>
-          )}
-        </div>
-      )}
+      <div className='sidebar-controls'>
+        <button
+          className='new-session'
+          onClick={() => {
+            onMobileClose()
+            onNewSession()
+          }}
+          type='button'
+        >
+          <PlusIcon />
+          <span>New session</span>
+        </button>
+        {groups.length > 0 && (
+          <div className='workspace-search' role='search'>
+            <SearchIcon />
+            <input
+              aria-label='Search workspaces'
+              className='workspace-search-input'
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== 'Escape' || !query) return
+                event.preventDefault()
+                setQuery('')
+              }}
+              placeholder='Search…'
+              type='text'
+              value={query}
+            />
+            {query && (
+              <Tooltip label='Clear search'>
+                <button
+                  aria-label='Clear workspace search'
+                  className='workspace-search-clear'
+                  onClick={() => setQuery('')}
+                  type='button'
+                >
+                  ✕
+                </button>
+              </Tooltip>
+            )}
+          </div>
+        )}
+      </div>
       <nav className='workspace-sections' aria-label='Workspaces and their Pi sessions'>
+        {groups.length > 0 && <p className='workspace-list-heading'>Projects</p>}
         {isRefreshing && groups.length === 0 && (
           <p className='session-list-loading' role='status'>Loading sessions…</p>
         )}
@@ -561,7 +559,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
                     onClick={() => toggleWorkspace(group.path)}
                     type='button'
                   >
-                    <ChevronIcon collapsed={groupCollapsed} />
+                    <FolderIcon collapsed={groupCollapsed} />
                     <span className='workspace-section-name'>{group.name}</span>
                     <span className='workspace-section-count'>{group.sessions.length}</span>
                   </button>
@@ -574,7 +572,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
                     onClick={() => void createInWorkspace(group.path)}
                     type='button'
                   >
-                    {creatingInPath === group.path ? '…' : '＋'}
+                    {creatingInPath === group.path ? '…' : <PlusIcon />}
                   </button>
                 </Tooltip>
               </div>
@@ -611,6 +609,22 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
           </p>
         )}
       </nav>
+      <div className='sidebar-footer'>
+        <Tooltip label='Settings'>
+          <button
+            aria-label='Open settings'
+            className='settings-button'
+            onClick={() => {
+              onMobileClose()
+              onOpenSettings()
+            }}
+            type='button'
+          >
+            <SettingsIcon />
+            <span>Settings</span>
+          </button>
+        </Tooltip>
+      </div>
       {contextMenu && (
         <div
           aria-label='Session actions'
@@ -658,6 +672,17 @@ function rootSessionIndex(
   return roots.findIndex((node) => sessionTreeContains(node, sessionPath))
 }
 
+/** Compact age label kept secondary beside the session name. */
+function sessionAge(updatedAt: number, now = Date.now()): string {
+  const minutes = Math.floor(Math.max(0, now - updatedAt) / 60_000)
+  if (minutes < 1) return 'now'
+  if (minutes < 60) return `${minutes} min`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours} h`
+  const days = Math.floor(hours / 24)
+  return `${days} d`
+}
+
 function SidebarToggleIcon({ collapsed }: { collapsed: boolean }) {
   return (
     <svg
@@ -696,11 +721,50 @@ function SearchIcon() {
   )
 }
 
+function FolderIcon({ collapsed }: { collapsed: boolean }) {
+  return (
+    <svg
+      aria-hidden='true'
+      fill='none'
+      height='16'
+      stroke='currentColor'
+      strokeLinecap='round'
+      strokeLinejoin='round'
+      strokeWidth='1.75'
+      viewBox='0 0 24 24'
+      width='16'
+    >
+      <path
+        d={collapsed
+          ? 'M3 7Q3 5 5 5H10L12 7H19Q21 7 21 9V17Q21 19 19 19H5Q3 19 3 17Z'
+          : 'M3 7Q3 5 5 5H10L12 7H19Q21 7 21 9V17Q21 19 19 19H5Q3 19 3 17ZM3 10H21'}
+      />
+    </svg>
+  )
+}
+
+function PlusIcon() {
+  return (
+    <svg
+      aria-hidden='true'
+      fill='none'
+      height='15'
+      stroke='currentColor'
+      strokeLinecap='round'
+      strokeLinejoin='round'
+      strokeWidth='1.75'
+      viewBox='0 0 24 24'
+      width='15'
+    >
+      <path d='M5 12h14M12 5v14' />
+    </svg>
+  )
+}
+
 function ChevronIcon({ collapsed }: { collapsed: boolean }) {
   return (
     <svg
       aria-hidden='true'
-      className='workspace-section-chevron'
       data-collapsed={collapsed}
       fill='none'
       height='14'

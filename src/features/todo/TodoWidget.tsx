@@ -283,25 +283,9 @@ export function TodoWidget(
   }
 
   const visibleTodos = sortTodoItemsForDisplay(todos.filter((todo) => !todo.completed))
-  const remaining = openCount(todos)
 
   return (
     <>
-      <header className='widget-header'>
-        <div className='todo-heading'>
-          <strong>Todo</strong>
-          <span>
-            {loading
-              ? 'Loading…'
-              : remaining === 0
-              ? 'All clear'
-              : `${remaining} task${remaining === 1 ? '' : 's'} to do`}
-          </span>
-        </div>
-        <span className='todo-count' aria-label={`${remaining} tasks remaining`}>
-          {loading ? '—' : remaining}
-        </span>
-      </header>
       <div className='widget-content todo-content'>
         {loading
           ? (

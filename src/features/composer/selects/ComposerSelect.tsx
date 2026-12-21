@@ -56,11 +56,17 @@ export const ComposerSelect = memo(function ComposerSelect(
           ? <span aria-hidden='true' className='composer-select-spinner' />
           : <ComposerSelectIcon tone={tone} />}
         <Select.Value placeholder={placeholder}>{selectedLabel}</Select.Value>
+        {tone === 'behavior' && (
+          <svg aria-hidden='true' width='12' height='12' viewBox='0 0 16 16'>
+            <path d='m3 6 5 5 5-5' fill='none' stroke='currentColor' strokeWidth='1.5' />
+          </svg>
+        )}
       </Select.Trigger>
       <Select.Portal>
         <Select.Content
           className={`composer-select-content ${tone}`}
           position='popper'
+          collisionPadding={10}
           sideOffset={7}
         >
           <Select.Viewport onPointerLeave={onOptionsPointerLeave}>

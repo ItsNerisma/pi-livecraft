@@ -22,11 +22,13 @@ The following tokens are computed from the 8 source colours and **must not** be 
 | Token | Derivation |
 |---|---|
 | `--surface-raised` | `surface` mixed toward `canvas` (92:8) |
-| `--sidebar` | `canvas` mixed toward `ink` (96:4 light, 90:10 dark) |
-| `--muted` | `ink` at ~55% opacity over `canvas` |
-| `--subtle` | `ink` at ~42% opacity over `canvas` |
-| `--line` | `ink` at ~12% opacity over `canvas` |
-| `--line-strong` | `ink` at ~20% opacity over `canvas` |
+| `--sidebar` | `canvas` |
+| `--muted` | `ink` mixed with `surface` (67:33) |
+| `--subtle` | `ink` mixed with `surface` (58:42) |
+| `--line`, `--panel-line` | `ink` mixed with `surface` (12:88) |
+| `--line-strong` | `ink` mixed with `surface` (22:78) |
+| `--hover` | `ink` at 5% opacity over the current background |
+| `--scrollbar-thumb` | `ink` mixed with `surface` (26:74) |
 | `--accent-hover` | `accent` mixed toward `ink` (78:22) |
 | `--accent-soft` | `accent` at ~12% opacity over `surface` |
 | `--secondary-soft` | `secondary` at ~10% opacity over `surface` |
@@ -84,7 +86,6 @@ The following tokens are computed from the 8 source colours and **must not** be 
 --accent         Buttons, links, user message bubbles, active indicators
   ├── --accent-hover     Hover/active state, darker variant
   ├── --accent-soft      Subtle accent background for hover surfaces
-  ├── --scrollbar-thumb  Scrollbar thumb in every engine
   └── --on-accent        Contrast text on accent backgrounds
 ```
 

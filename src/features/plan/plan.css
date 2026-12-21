@@ -1,6 +1,5 @@
 .plan-panel {
-  /* Match the conversation's message column and its trailing gap, not the wider composer. */
-  margin: 0 max(28px, calc((100% - 900px) / 2)) 16px;
+  margin-bottom: 12px;
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -8,8 +7,7 @@
   color: var(--ink);
 }
 .plan-panel.in-conversation {
-  /* The conversation content is already inset to the message column. */
-  margin: 0 0 16px;
+  margin-bottom: 16px;
 }
 .plan-panel.is-complete {
   border-color: color-mix(in srgb, var(--accent) 30%, var(--line));

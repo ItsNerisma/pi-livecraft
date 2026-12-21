@@ -22,7 +22,8 @@ export function MyWidget({ workspacePath }: { workspacePath: string }) {
 ```
 
 **Constraints:**
-- The active panel is rendered conditionally from the rail; switching widgets can unmount it. Keep state that must survive switching in `App.tsx`, `localStorage`, or backend persistence.
+- A section mounts its content only while open; collapsing or closing widgets can unmount it. Keep state that must survive switching in `App.tsx`, `localStorage`, or backend persistence.
+- The accordion supplies the section title and toggle, so the widget component should render its own content rather than repeat the section header.
 - Persistence uses `localStorage` (`pi-livecraft.` prefix) on the frontend, or a
   `server/features/<widget>/` module on the backend
 - CSS classes live in `src/features/<widget>/<widget>.css`
@@ -47,15 +48,22 @@ No other registration is needed.
 
 ## 3. Wire into RightSidebar.tsx
 
-In `src/features/right-sidebar/RightSidebar.tsx`:
+In `src/features/right-sidebar/RightSidebar.tsx`, add one `section(...)` call inside
+`<div className="right-sidebar-panel">`, following the existing Git, Tasks, Quotas, and
+Session analysis entries:
 
-- **Panel:** add a conditional render on `activeWidget`, following the pattern of existing
-  widgets (search for `activeWidget === 'todo'` in the file). Forward the props received
-  by `RightSidebar`.
-- **Rail:** add a button inside `<div className="right-sidebar-rail">`, copying the
-  accessibility pattern (`aria-controls`, `aria-expanded`, `aria-label`) and the
-  `onWidgetSelect` call. If the widget is conditional, wrap the button in a guard.
-- **`panelLabel`:** add an entry in the same-named function for the accessible label.
+```tsx
+{section('my-widget', 'My widget', icon, badge, <MyWidget {...props} />)}
+```
+
+`section(id, title, icon, badge, content, hint)` renders the accordion header and toggle.
+It reads `openWidgets.includes(id)`, opens a section with
+`onWidgetsChange([id, ...openWidgets])`, collapses it by removing `id`, mounts `content`
+only while open, and derives the accessible `Expand/Collapse <title>` label itself. The
+optional `hint` is the tooltip text (defaulting to `title`). Wrap
+the call in a condition such as `analysisAvailable` when the widget is conditional.
+There is no separate rail button or `panelLabel` function: the collapsed rail reuses the
+same section headers with icon-only controls.
 
 ## 4. (Optional) Forward props from App.tsx
 
@@ -63,7 +71,7 @@ If the widget needs cross-feature data or callbacks owned by `App.tsx`:
 
 - Add the props to `RightSidebar`'s interface
 - Pass them in the `<RightSidebar>` render in `App.tsx`
-- Forward them to the component in the panel (step 3)
+- Forward them to the widget content in the `section(...)` call (step 3)
 
 ## 5. (Optional) Backend data
 
@@ -115,7 +123,7 @@ Backend modules do not expose HTTP routes — that responsibility stays in `serv
 ## Utility component: WidgetLayout
 
 `WidgetLayout` (`src/features/right-sidebar/WidgetLayout.tsx`) provides an optional structure
-with a fixed header and scrollable content area:
+with a fixed `header`, scrollable content area, and optional `footer`:
 
 ```tsx
 <WidgetLayout header={<div><strong>My widget</strong><span>subtitle</span></div>}>
@@ -123,7 +131,9 @@ with a fixed header and scrollable content area:
 </WidgetLayout>
 ```
 
-Used by the session analysis widget, but not mandatory.
+Used by `GitWidget`, but not mandatory. When a widget's own header describes its content
+(such as the Git branch and modified files), use `WidgetLayout`; otherwise render only the
+content because the accordion already provides the section header.
 
 ## Files touched
 
@@ -131,7 +141,7 @@ Used by the session analysis widget, but not mandatory.
 |---|---|
 | `src/features/<widget>/<Widget>.tsx` | Create the component |
 | `src/features/right-sidebar/right-sidebar.ts` | Add to `rightWidgetDefinitions` |
-| `src/features/right-sidebar/RightSidebar.tsx` | Panel, rail, `panelLabel` |
+| `src/features/right-sidebar/RightSidebar.tsx` | Accordion `section(...)` call |
 | `src/App.tsx` | (optional) Props and callbacks |
 | `src/api.ts` | (optional) Request function |
 | `server/backend.ts` | (optional) HTTP route |

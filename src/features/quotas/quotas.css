@@ -1,26 +1,22 @@
 .quota-header .git-refresh:disabled {
   opacity: 0.45;
 }
-.quota-rail-value {
-  font: 700 10px/1 ui-monospace, monospace;
-  letter-spacing: -0.5px;
-}
 .quota-content {
-  padding: 2px 14px 20px;
+  min-width: 0;
+  padding: 0 18px 14px;
 }
 .quota-provider {
-  padding: 16px 0 18px;
+  padding: 12px 0;
   border-bottom: 1px solid var(--line);
 }
 .quota-provider:last-child {
   border-bottom: 0;
 }
-/* Full-bleed band, so the highlighted rows keep the columns of every other section. */
-.quota-provider-active {
-  margin: 12px -14px;
-  border-bottom: 0;
-  padding: 14px 14px 16px;
-  background: var(--accent-soft);
+.quota-provider:first-child {
+  padding-top: 0;
+}
+.quota-provider-active h2 {
+  color: var(--accent);
 }
 .quota-provider-heading {
   display: flex;
@@ -52,15 +48,15 @@
   white-space: nowrap;
 }
 .quota-flag-current {
-  background: var(--accent);
-  color: var(--on-accent);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 .quota-flag-stale {
   background: var(--danger-soft);
   color: var(--danger);
 }
 .quota-row + .quota-row {
-  margin-top: 17px;
+  margin-top: 12px;
 }
 .quota-row-copy {
   display: flex;

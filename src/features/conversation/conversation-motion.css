@@ -17,7 +17,6 @@
   .tool-call.entering,
   .tool-call-result.entering,
   .activity-action,
-  .pending-steering-status i,
   .pi-activity .activity-text,
   .turn-usage {
     animation: none;

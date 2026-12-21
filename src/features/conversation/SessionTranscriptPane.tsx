@@ -92,7 +92,6 @@ export function SessionTranscriptPane(
               conversationView={conversationView}
               liveMessages={[]}
               messages={transcript.messages}
-              pendingPrompts={[]}
               repositoryRoot={repositoryRoot}
               scrollToBottomRequest={0}
               sessionId={row.id}

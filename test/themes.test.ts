@@ -231,7 +231,7 @@ test('renameTheme ignore un nom vide ou tout blanc', () => {
 test('renameTheme renomme aussi les thèmes intégrés', () => {
   const result = renameTheme(basePrefs, 'light', 'Warm')
   assert.equal(resolveActiveTheme(result).name, 'Warm')
-  assert.equal(result.builtInOverrides?.light?.palette.canvas, '#fafafc')
+  assert.deepEqual(result.builtInOverrides?.light?.palette, BUILT_IN_THEMES[0].palette)
 })
 
 // ── updateThemeColor ──────────────────────────────────────────────
@@ -260,9 +260,10 @@ test('updateThemeColor rejette les valeurs non-hex', () => {
 })
 
 test('updateThemeColor modifie aussi les thèmes intégrés sans muter le preset', () => {
+  const original = BUILT_IN_THEMES[0].palette.canvas
   const result = updateThemeColor(basePrefs, 'light', 'canvas', '#000000')
   assert.equal(resolveActiveTheme(result).palette.canvas, '#000000')
-  assert.equal(BUILT_IN_THEMES[0].palette.canvas, '#fafafc')
+  assert.equal(BUILT_IN_THEMES[0].palette.canvas, original)
 })
 
 // ── updateThemeMode ────────────────────────────────────────────────

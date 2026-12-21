@@ -28,7 +28,6 @@ import type {
 import { TodoWidget } from '../todo/TodoWidget.tsx'
 import { loadTodos } from '../todo/todo-cache.ts'
 import { maxRightSidebarWidth, minRightSidebarWidth, type RightWidget } from './right-sidebar.ts'
-import { WidgetLayout } from './WidgetLayout.tsx'
 
 export interface RailAction {
   key: string
@@ -38,10 +37,10 @@ export interface RailAction {
   onClick: () => void
 }
 
-/** Coordinates the sidebar panels, their common rail, and resizing. */
+/** A collapsed sidebar shows the same controls as a rail. The mobile drawer always shows labels. */
 export function RightSidebar({
   activeSessionId,
-  activeWidget,
+  openWidgets,
   analysis,
   analysisAvailable,
   compactingSessionIds,
@@ -68,11 +67,11 @@ export function RightSidebar({
   onTodoNavigateSession,
   onTodoSendPrompt,
   onTodoStartSession,
-  onWidgetSelect,
+  onWidgetsChange,
   sessions,
 }: {
   activeSessionId: string
-  activeWidget: RightWidget | null
+  openWidgets: RightWidget[]
   analysis: SessionAnalysis | null
   analysisAvailable: boolean
   compactingSessionIds: ReadonlySet<string>
@@ -99,19 +98,21 @@ export function RightSidebar({
   onTodoNavigateSession: (link: TodoSessionLink) => void
   onTodoSendPrompt: (message: string) => Promise<SessionSummary | null>
   onTodoStartSession: (message: string) => Promise<SessionSummary | null>
-  onWidgetSelect: (widget: RightWidget) => void
+  onWidgetsChange: (widgets: RightWidget[]) => void
   sessions: SessionSummary[]
 }) {
   const [todoOpenCount, setTodoOpenCount] = useState<number | null>(null)
-  const mobileCloseRef = useRef<HTMLButtonElement>(null)
-  const hasChanges = snapshot ? snapshot.files.length > 0 : false
+  const closeRef = useRef<HTMLButtonElement>(null)
+  const collapsed = !mobile && !openWidgets.length
+  const todoVisible = openWidgets.includes('todo')
+  const quotaSummary = railQuota(quotas, currentQuotaProvider)
 
   useEffect(() => {
-    if (mobile && mobileOpen) mobileCloseRef.current?.focus()
+    if (mobile && mobileOpen) closeRef.current?.focus()
   }, [mobile, mobileOpen])
 
   useEffect(() => {
-    if (activeWidget === 'todo') return
+    if (todoVisible) return
     let cancelled = false
     setTodoOpenCount(null)
     void loadTodos(workspacePath)
@@ -124,18 +125,13 @@ export function RightSidebar({
     return () => {
       cancelled = true
     }
-  }, [activeWidget, workspacePath])
-  const collapsed = activeWidget === null || (activeWidget === 'analysis' && !analysis)
-    || (activeWidget === 'git' && !snapshot)
-  const quotaSummary = railQuota(quotas, currentQuotaProvider)
+  }, [todoVisible, workspacePath])
 
-  /** Installs temporary listeners needed for panel pointer resizing. */
   function startResize(event: ReactPointerEvent<HTMLDivElement>): void {
     const handle = event.currentTarget
     const initialX = event.clientX
     const initialWidth = width
     handle.setPointerCapture(event.pointerId)
-
     const resize = (moveEvent: PointerEvent): void =>
       onResize(initialWidth + initialX - moveEvent.clientX)
     const stop = (): void => {
@@ -144,7 +140,6 @@ export function RightSidebar({
       handle.removeEventListener('pointercancel', stop)
       handle.removeEventListener('lostpointercapture', stop)
     }
-
     handle.addEventListener('pointermove', resize)
     handle.addEventListener('pointerup', stop)
     handle.addEventListener('pointercancel', stop)
@@ -167,33 +162,58 @@ export function RightSidebar({
     }
   }
 
+  function section(
+    id: RightWidget,
+    title: string,
+    icon: ReactNode,
+    badge: ReactNode,
+    content: ReactNode,
+    hint = title,
+  ) {
+    const open = openWidgets.includes(id)
+    const label = `${open ? 'Collapse' : 'Expand'} ${title}`
+    return (
+      <section className='workspace-tool' aria-label={title}>
+        <Tooltip label={hint}>
+          <button
+            aria-controls={open ? `${id}-panel` : undefined}
+            aria-expanded={open}
+            aria-label={label}
+            className='widget-toggle'
+            onClick={() =>
+              onWidgetsChange(
+                open ? openWidgets.filter((widget) => widget !== id) : [id, ...openWidgets],
+              )}
+            type='button'
+          >
+            <span className='widget-icon' aria-hidden='true'>{icon}</span>
+            {!collapsed && <strong>{title}</strong>}
+            {badge != null && <small>{badge}</small>}
+            {!collapsed && (
+              <svg aria-hidden='true' className='widget-caret' viewBox='0 0 16 16'>
+                <path d='m6 4 4 4-4 4' />
+              </svg>
+            )}
+          </button>
+        </Tooltip>
+        {open && <div className='right-sidebar-content' id={`${id}-panel`}>{content}</div>}
+      </section>
+    )
+  }
+
   return (
     <aside
       aria-label='Workspace tools'
-      className={`right-sidebar${mobile ? ' mobile-drawer' : ''}${
-        mobile && !mobileOpen ? ' mobile-hidden' : ''
-      }`}
+      className={`right-sidebar${collapsed ? ' right-sidebar-rail' : ''}${
+        mobile ? ' mobile-drawer' : ''
+      }${mobile && !mobileOpen ? ' mobile-hidden' : ''}`}
       id='workspace-tools'
       inert={mobile && !mobileOpen}
     >
-      {mobile && (
-        <div className='right-sidebar-mobile-header'>
-          <strong>Workspace tools</strong>
-          <button
-            aria-label='Close workspace tools'
-            className='right-sidebar-mobile-close'
-            onClick={onMobileClose}
-            ref={mobileCloseRef}
-            type='button'
-          >
-            <span aria-hidden='true'>✕</span>
-          </button>
-        </div>
-      )}
       {!collapsed && (
-        <div className='right-sidebar-panel'>
+        <>
           <div
-            aria-controls={activeWidget ? `${activeWidget}-panel` : undefined}
+            aria-controls='workspace-tools'
             aria-label='Resize sidebar panel'
             aria-orientation='vertical'
             aria-valuemax={maxRightSidebarWidth}
@@ -205,147 +225,115 @@ export function RightSidebar({
             role='separator'
             tabIndex={0}
           />
-          <section
-            aria-label={panelLabel(activeWidget)}
-            className='right-sidebar-content'
-            id={`${activeWidget}-panel`}
-            key={activeWidget ?? 'empty'}
-          >
-            {activeWidget === 'analysis' && analysis && (
-              <WidgetLayout
-                header={
-                  <div>
-                    <strong>Session analysis</strong>
-                    <span>
-                      {analysis
-                        .requests
-                        .length} request{analysis
-                          .requests
-                          .length > 1
-                        ? 's'
-                        : ''} analyzed
-                    </span>
-                  </div>
-                }
-              >
-                <SessionAnalysisWidget
-                  analysis={analysis}
-                  onNavigate={onAnalysisNavigate}
-                  sessionId={activeSessionId}
-                />
-              </WidgetLayout>
-            )}
-            {activeWidget === 'git' && snapshot && (
-              <GitWidget
-                onCommit={onCommit}
-                onDiscard={onDiscard}
-                onFileSelect={onFileSelect}
-                onPush={onPush}
-                onRefresh={onRefresh}
-                onReset={onReset}
-                onRevert={onRevert}
-                snapshot={snapshot}
-              />
-            )}
-            {activeWidget === 'quotas' && (
-              <QuotaWidget
-                activeProvider={currentQuotaProvider}
-                onRefresh={onQuotaRefresh}
-                quotas={quotas}
-              />
-            )}
-            {activeWidget === 'todo' && (
-              <TodoWidget
-                activeSessionId={activeSessionId}
-                compactingSessionIds={compactingSessionIds}
-                completedSessionIds={completedSessionIds}
-                onNavigateSession={onTodoNavigateSession}
-                onOpenCountChange={setTodoOpenCount}
-                onSendPrompt={onTodoSendPrompt}
-                onStartSession={onTodoStartSession}
-                sessions={sessions}
-                workspacePath={workspacePath}
-              />
-            )}
-          </section>
-        </div>
+          <header className='right-sidebar-header'>
+            <strong>Workspace tools</strong>
+            <button
+              aria-label='Close workspace tools'
+              onClick={mobile ? onMobileClose : () => onWidgetsChange([])}
+              ref={closeRef}
+              type='button'
+            >
+              <svg aria-hidden='true' viewBox='0 0 16 16'>
+                {mobile ? <path d='m3 3 10 10M13 3 3 13' /> : <path d='M13 2v12M4 4l4 4-4 4' />}
+              </svg>
+            </button>
+          </header>
+        </>
       )}
-      <div className='right-sidebar-rail'>
-        {analysisAvailable && (
-          <Tooltip label='Session analysis'>
-            <button
-              aria-controls={activeWidget === 'analysis' ? 'analysis-panel' : undefined}
-              aria-expanded={activeWidget === 'analysis'}
-              aria-label={activeWidget === 'analysis'
-                ? 'Collapse session analysis'
-                : 'Expand session analysis'}
-              className='rail-tab'
-              onClick={() => onWidgetSelect('analysis')}
-              type='button'
-            >
-              <span aria-hidden='true'>∑</span>
-              {analysis && analysis.failedToolCalls > 0 && (
-                <small>{analysis.failedToolCalls}</small>
-              )}
-            </button>
-          </Tooltip>
+      <div className='right-sidebar-panel'>
+        {snapshot && section(
+          'git',
+          'Git',
+          <svg aria-hidden='true' viewBox='0 0 16 16'>
+            <circle cx='4' cy='12.5' r='1.8' />
+            <circle cx='12' cy='3.5' r='1.8' />
+            <path d='M4 2v8.5M12 5.5C12 10 4 6 4 10.5' />
+          </svg>,
+          snapshot.files.length + snapshot.ahead || null,
+          <GitWidget
+            onCommit={onCommit}
+            onDiscard={onDiscard}
+            onFileSelect={onFileSelect}
+            onPush={onPush}
+            onRefresh={onRefresh}
+            onReset={onReset}
+            onRevert={onRevert}
+            snapshot={snapshot}
+          />,
         )}
-        {snapshot && (
-          <Tooltip label='Git'>
-            <button
-              aria-controls={activeWidget === 'git' ? 'git-panel' : undefined}
-              aria-expanded={activeWidget === 'git'}
-              aria-label={activeWidget === 'git' ? 'Collapse Git panel' : 'Expand Git panel'}
-              className='rail-tab'
-              onClick={() => onWidgetSelect('git')}
-              type='button'
-            >
-              <span aria-hidden='true'>⎇</span>
-              {(hasChanges || snapshot.ahead > 0) && (
-                <small>{snapshot.files.length + snapshot.ahead}</small>
-              )}
-            </button>
-          </Tooltip>
+        {section(
+          'todo',
+          'Tasks',
+          <svg aria-hidden='true' viewBox='0 0 16 16'>
+            <rect x='2' y='2' width='12' height='12' rx='2' />
+            <path d='m5 8 2 2 4-4' />
+          </svg>,
+          todoOpenCount ?? '…',
+          <TodoWidget
+            activeSessionId={activeSessionId}
+            compactingSessionIds={compactingSessionIds}
+            completedSessionIds={completedSessionIds}
+            onNavigateSession={onTodoNavigateSession}
+            onOpenCountChange={setTodoOpenCount}
+            onSendPrompt={onTodoSendPrompt}
+            onStartSession={onTodoStartSession}
+            sessions={sessions}
+            workspacePath={workspacePath}
+          />,
         )}
-        <Tooltip label={quotaSummary?.label ?? 'Quotas'}>
-          <button
-            aria-controls={activeWidget === 'quotas' ? 'quotas-panel' : undefined}
-            aria-expanded={activeWidget === 'quotas'}
-            aria-label={`${activeWidget === 'quotas' ? 'Collapse' : 'Expand'} quota panel${
-              quotaSummary ? `. ${quotaSummary.label}` : ''
-            }`}
-            className='rail-tab'
-            onClick={() => onWidgetSelect('quotas')}
-            type='button'
-          >
-            <span aria-hidden='true' className='quota-rail-value'>
-              {quotaSummary?.value ?? '%'}
-            </span>
-            {quotaSummary?.stale && <small>!</small>}
-          </button>
-        </Tooltip>
-        <Tooltip label='Todo'>
-          <button
-            aria-controls={activeWidget === 'todo' ? 'todo-panel' : undefined}
-            aria-expanded={activeWidget === 'todo'}
-            aria-label={activeWidget === 'todo'
-              ? 'Collapse the task panel'
-              : 'Expand the task panel'}
-            className='rail-tab'
-            onClick={() => onWidgetSelect('todo')}
-            type='button'
-          >
-            <span aria-hidden='true'>☑</span>
-            {todoOpenCount !== null && todoOpenCount > 0 && (
-              <small aria-label={`${todoOpenCount} tasks remaining`}>{todoOpenCount}</small>
-            )}
-          </button>
-        </Tooltip>
+        {section(
+          'quotas',
+          'Quotas',
+          collapsed
+            ? quotaSummary?.value ?? '%'
+            : (
+              <svg aria-hidden='true' viewBox='0 0 16 16'>
+                <path d='M3 13V7m5 6V3m5 10V5' />
+              </svg>
+            ),
+          quotaSummary?.stale
+            ? '!'
+            : collapsed
+            ? null
+            : quotaSummary?.value,
+          <QuotaWidget
+            activeProvider={currentQuotaProvider}
+            onRefresh={onQuotaRefresh}
+            quotas={quotas}
+          />,
+          quotaSummary?.label,
+        )}
+        {analysisAvailable
+          && section(
+            'analysis',
+            'Session analysis',
+            '∑',
+            analysis?.failedToolCalls || null,
+            analysis && (
+              <>
+                <div className='widget-caption'>
+                  {analysis.requests.length}{' '}
+                  {analysis.requests.length === 1 ? 'request' : 'requests'} analyzed
+                </div>
+                <div className='widget-content'>
+                  <SessionAnalysisWidget
+                    analysis={analysis}
+                    onNavigate={onAnalysisNavigate}
+                    sessionId={activeSessionId}
+                  />
+                </div>
+              </>
+            ),
+          )}
+      </div>
+      <footer className='right-sidebar-actions'>
         {railActions.map((action) => (
-          <Tooltip key={action.key} label={action.label}>
+          <Tooltip
+            key={action.key}
+            label={action.label}
+          >
             <button
               aria-label={action.label}
-              className='rail-tab'
               disabled={action.disabled}
               onClick={() => {
                 action.onClick()
@@ -354,20 +342,11 @@ export function RightSidebar({
               type='button'
             >
               {action.icon}
+              {!collapsed && action.label}
             </button>
           </Tooltip>
         ))}
-      </div>
+      </footer>
     </aside>
   )
-}
-
-function panelLabel(activeWidget: RightWidget | null): string {
-  return activeWidget === 'analysis'
-    ? 'Session analysis'
-    : activeWidget === 'todo'
-    ? 'Workspace tasks'
-    : activeWidget === 'quotas'
-    ? 'Provider quotas'
-    : 'Git information'
 }

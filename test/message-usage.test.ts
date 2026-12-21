@@ -4,6 +4,7 @@ import {
   formatClockTime,
   formatTurnCost,
   messageUsage,
+  requestUsageByMessage,
   turnUsageByMessage,
 } from '../src/features/conversation/message-usage.ts'
 
@@ -53,6 +54,36 @@ test('keeps usage separate for each agentic turn', () => {
     [1, { cacheMiss: 100, cacheRead: 1_000, cacheWrite: 0, cost: 0.001, output: 10 }],
     [4, { cacheMiss: 200, cacheRead: 2_000, cacheWrite: 0, cost: 0.002, output: 20 }],
   ])
+})
+
+test('summarizes resolved turns at the last response to each prompt without mutating analysis', () => {
+  const usage = { input: 10, output: 5, cacheWrite: 1, cacheRead: 2, cost: { total: 0.02 } }
+  const answer = { role: 'assistant', content: 'Done', durationMs: 200, usage }
+  const tool = { ...answer, content: [{ type: 'toolCall', id: 'a', name: 'read' }] }
+  const messages = [
+    { role: 'user' },
+    tool,
+    { role: 'toolResult', toolCallId: 'a' },
+    answer,
+    { role: 'user' },
+    { ...answer, durationMs: undefined },
+    answer,
+    { role: 'user' },
+    { ...tool, content: [{ type: 'toolCall', id: 'b', name: 'edit' }] },
+  ]
+  const turns = turnUsageByMessage(messages, new Set(['a']))
+  const summaries = requestUsageByMessage(messages, turns)
+  assert.deepEqual([...summaries.keys()], [3, 6])
+  assert.deepEqual(summaries.get(3), {
+    firstTurn: 1,
+    lastTurn: 2,
+    tools: 1,
+    durationMs: 400,
+    usage: { cacheMiss: 20, cacheRead: 4, cacheWrite: 2, output: 10, cost: 0.04 },
+  })
+  assert.equal(summaries.get(6)?.firstTurn, 3)
+  assert.equal(summaries.get(6)?.durationMs, undefined)
+  assert.equal(turns.get(1)?.cost, 0.02)
 })
 
 test('hides metrics when Pi does not provide complete usage', () => {

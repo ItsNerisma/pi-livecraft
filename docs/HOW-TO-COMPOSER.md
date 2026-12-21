@@ -9,9 +9,14 @@ Every step is required unless noted otherwise. Open
 ```
 composer/
 ├── Composer.tsx              # Form, textarea, images, send/stop, assembly
-├── composer.css              # All composer styles
+├── composer.css              # Composer layout, status bar, and compact toolbar container queries
+├── PromptQueue.tsx           # Expandable steering and follow-up previews above the form
 ├── composer-images.ts        # Image paste, resize, compress
-├── composer-utils.ts         # capitalizeLabel, formatTokens, readComposerDraft
+├── composer-dictation.ts     # Microphone recording and dictation preferences
+├── DictationSetupDialog.tsx  # Guided whisper.cpp setup
+├── composer-utils.ts         # Formatting, command detection, prompt delivery, drafts
+├── goal-mode.ts              # pi-goal command detection and state
+├── GoalBanner.tsx            # Goal bar above the composer
 ├── prompt-title.ts           # Immediate session title
 ├── selects/
 │   ├── ComposerSelect.tsx    # Generic Radix Select wrapper + icon
@@ -46,7 +51,7 @@ App.tsx  ──props──→  Composer.tsx  ──onSend / onCommand / onAbort�
 | `snapshot` | Current Pi state (`state`, `models`, `stats`, `commands`) |
 | `commands` | Available slash commands from `snapshot.commands` |
 | `onCommand(command)` | Send any RPC command (`set_model`, `set_thinking_level`, …) |
-| `onSend(message, images, behavior)` | Send a prompt with optional images and a delivery mode (`steer`, `interrupt`, `followUp`) |
+| `onSend(message, images, behavior, isCommand)` | Send a prompt with optional images, a delivery mode (`steer`, `interrupt`, `followUp`), and whether it is a command |
 | `onAbort()` | Stop generation |
 | `onImprovePrompt(prompt, direction)` | Rewrite the draft through an isolated prompt |
 | `dictation` | Voice-input preferences (`pi-livecraft.dictation`) owned by `App.tsx` |
@@ -60,15 +65,32 @@ If the composer needs data or a callback that isn't already a prop, add it to th
 interface and pass it from `App.tsx`. Never call `fetch` or `src/api.ts` directly
 inside the composer.
 
+`PromptQueue.tsx` is not a child of `Composer.tsx`: `App.tsx` renders it in
+`.composer-context`, directly above the composer form, from the runtime's pending steering
+and follow-up prompts. It shows expandable previews labeled `Waiting to steer` or
+`After this turn` until Pi delivers them; queued prompts do not enter the transcript. `.composer-context`
+scrolls when a plan, question, and queued prompts compete with the form.
+
 ## 2. Add a toolbar button
 
-The toolbar lives inside `<div className="composer-tools">`. Each button is a plain
-`<button>` or a `<Tooltip>` wrapper.
+The composer footer stays inside the composer: `.composer-footer` contains the action row
+`.composer-actions` and the status bar `.composer-info`. Inside the action row,
+`.composer-tools` holds the toolbar controls and `.composer-primary-actions` holds the
+delivery select (while running), dictation when enabled, and send/stop actions. `.composer-footer` is an
+inline-size container; container queries at 720, 530, 405, and 335 px adapt the action row,
+the status bar, and the delivery select as the sidebars narrow the composer.
+
+The toolbar lives inside `<div id="composer-tools" className="composer-tools">`. At
+720 px and below, `.composer-tools:not(.open)` hides every control except the Model select
+until the **Composer tools** button (`.composer-tools-toggle`, state `toolsOpen`) reveals
+them; at 405 px and below, a running delivery select hides the collapsed toolbar entirely.
+Shortcuts that target a hidden select open the toolbar before focusing it. Each button
+inside the toolbar is a plain `<button>` or a `<Tooltip>` wrapper.
 
 **Pattern:** button → callback prop → `App.tsx` handles the action.
 
 ```tsx
-// Inside <div className="composer-tools">
+// Inside <div id="composer-tools" className="composer-tools">
 
 <Tooltip label="My action">
   <button
@@ -139,18 +161,23 @@ export function MySelect({ value, onChange }: {
 **Wire it in `Composer.tsx`:**
 
 ```tsx
-// Inside <div className="composer-tools">
+// Inside <div id="composer-tools" className="composer-tools">
 <MySelect value={myValue} onChange={handleChange} />
 ```
+
+Toolbar dropdowns belong in `.composer-tools`. The running-only delivery mode
+(`BehaviorSelect`) stays in `.composer-primary-actions` so it remains visible when the
+toolbar collapses.
 
 **`ComposerSelect` props:**
 
 | Prop | Notes |
 |---|---|
 | `ariaLabel` | Required for accessibility |
-| `options` | `{ label, value, description?, kind? }[]` (`kind: 'action'` marks an action option) |
+| `options` | `{ label, value, description?, kind?, favorite? }[]` (`kind: 'action'` marks an action option) |
 | `value` | Currently selected value (controlled) |
 | `onValueChange` | Called with the new value |
+| `onToggleFavorite` | (optional) Toggles `favorite` on an option |
 | `onOptionPointerMove` / `onOptionsPointerLeave` | (optional) Preview option content while browsing |
 | `loading` | (optional) Shows a spinner in the trigger |
 | `tone` | `'agent'`, `'model'`, `'thinking'`, `'behavior'`, `'command'`, `'prompt'`, or `'improve'` — sets the icon and color |
@@ -163,8 +190,10 @@ display.
 
 ## 4. Add a session stat
 
-Stats live in [`status-bar/SessionStats.tsx`](/src/features/composer/status-bar/SessionStats.tsx).
-Each stat is a `<span>` with a `<b>` label and inline content.
+Stats live in [`status-bar/SessionStats.tsx`](/src/features/composer/status-bar/SessionStats.tsx)
+and render through `ComposerStatusBar` as `.composer-info` inside the composer's
+`.composer-footer`; they do not move into `App.tsx` or the transcript. Each stat is a
+`<span>` with a `<b>` label and inline content.
 
 **Add a stat to `SessionStats`:**
 
@@ -205,6 +234,7 @@ rare and high-impact — trace every caller of the modified handler before editi
 | File | Action |
 |---|---|
 | `src/features/composer/Composer.tsx` | Add button, wire new select, or derive stat value |
+| `src/features/composer/PromptQueue.tsx` | (optional) Change queued-prompt previews |
 | `src/features/composer/selects/<Select>.tsx` | (optional) New select component |
 | `src/features/composer/status-bar/SessionStats.tsx` | (optional) New stat entry |
 | `src/App.tsx` | (optional) New props or callbacks |

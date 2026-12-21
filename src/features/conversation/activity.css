@@ -11,20 +11,21 @@
   display: flex;
   align-items: flex-start;
   gap: 9px;
-  color: var(--accent);
-  font: 12px/1.55 ui-monospace, monospace;
+  color: var(--muted);
+  font: 12.5px/1.55 ui-sans-serif, system-ui, sans-serif;
   white-space: nowrap;
 }
 .conversation-activity {
-  margin: 0 2px 18px;
+  margin: 12px 0 0;
 }
 .activity-text {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.pi-activity:not(.is-exited):not(.is-disconnected) .activity-text {
-  animation: activity-text-breathe 1.8s ease-in-out infinite;
+.pi-activity:not(.is-exited, .is-disconnected, .is-compacting)
+  .activity-signal {
+  color: var(--accent);
 }
 .activity-action {
   display: inline-block;
@@ -34,14 +35,6 @@
   from {
     opacity: 0;
     transform: translateY(-5px);
-  }
-}
-@keyframes activity-text-breathe {
-  0%, 100% {
-    opacity: 0.82;
-  }
-  50% {
-    opacity: 1;
   }
 }
 .activity-signal {

@@ -13,8 +13,8 @@ export const BehaviorSelect = memo(function BehaviorSelect({ behavior, onChange 
       onValueChange={(value) => onChange(value as MessageBehavior)}
       options={[
         { description: 'At the next tool boundary', label: 'Steer', value: 'steer' },
-        { description: 'Stop the current turn first', label: 'Interrupt', value: 'interrupt' },
-        { description: 'Once Pi stops', label: 'Follow up', value: 'followUp' },
+        { description: 'After Pi finishes this turn', label: 'Follow up', value: 'followUp' },
+        { description: 'Stop this turn and send now', label: 'Interrupt', value: 'interrupt' },
       ]}
       tone='behavior'
       value={behavior}

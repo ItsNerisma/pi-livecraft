@@ -8,7 +8,7 @@ For [incremental snapshots](/docs/ARCHITECTURE.md#incremental-session-snapshots)
 
 The thread indexes each history by user text and assistant timestamp. It compares assistant content only for possible matches, including messages without timestamps, and never caches the serialized content. Stream updates reconcile live messages against this index and materialize only the mounted history range. The runtime replays snapshot events without storing the replay buffer in React state. Matched, settled live messages share their payload with history and retain their React keys. Once the snapshot contains both a tool call and its result, the runtime releases the completed live execution, including partial output.
 
-Steering and follow-up prompts stay at the end of the thread with distinct waiting labels. Each newly appended user message replaces one matching placeholder in the same snapshot update, even if another refresh is pending. Earlier messages with the same text do not count.
+Queued steering and follow-up prompts are not part of the transcript until Pi delivers them. `App.tsx` renders `PromptQueue.tsx` from the composer feature in the composer context above `<Composer>`, where it shows expandable previews labeled `Waiting to steer` or `After this turn`; `Conversation` no longer renders pending prompts. Each newly appended user message replaces one matching placeholder in the same snapshot update, even if another refresh is pending. Earlier messages with the same text do not count.
 
 Intermediate message and tool completions share a 400 ms window before refreshing the snapshot. Explicit refreshes, reconnects and turn completion supersede that timer. The stream still displays completed content immediately. Switching sessions aborts an in-flight snapshot read for the previous session.
 
@@ -29,8 +29,10 @@ Pure protocol, reconciliation, and display rules stay separate:
 Presentation follows the same ownership boundaries:
 
 - `Conversation.tsx` assembles the thread and owns scrolling and navigation, including completed plan panels immediately after their final `update_plan` call;
+- `ConversationHeader.tsx` renders the desktop header outside the scrolling transcript: project and session titles, the conversation view selector, the focus-mode toggle, and the Show/Hide workspace tools button (hidden in focus mode);
+- `conversation-view.ts` defines the conversation views, their labels, and their descriptions;
 - `UserMessageRail.tsx` renders the gutter navigator for user prompts;
-- `MessageCard.tsx` renders protocol messages and the turn usage footer, which closes with the response's duration and local `hh:mm:ss` clock time;
+- `MessageCard.tsx` renders protocol messages and defines `RequestSummary`, the expandable per-request usage footer that groups turns between user prompts and shows the turn range, tool count, duration, cost, cache/output counters, and local `hh:mm:ss` clock time; `Conversation.tsx` renders it at the end of settled requests;
 - `ActivityIndicator.tsx` renders the current Pi activity;
 - `Markdown.tsx` owns Markdown and front matter rendering;
 - `MermaidBlock.tsx` renders fenced Mermaid diagrams;
@@ -40,7 +42,7 @@ Presentation follows the same ownership boundaries:
 
 Styles are split by the same surfaces: `conversation.css` for the shell, viewport, and empty/loading states, `messages.css`, `tool-call.css`, `conversation-actions.css`, `user-message-rail.css`, `activity.css`, and `conversation-motion.css`. Composer slash-command styles remain in `composer.css`.
 
-Conversation views are simplified (messages only), semi-detailed (tool headers only; expanded calls show their full output with the existing scroll limits), or detailed (calls with their previews).
+Conversation views are simplified (messages only), semi-detailed (tool headers only; expanded calls show their full output with the existing scroll limits), or detailed (calls with their previews). `App.tsx` owns the selected view and persists it in `pi-livecraft.conversation-view`, reading the legacy `pi-livecraft.detailed-view` preference as a fallback. `ConversationHeader.tsx` presents the selector on desktop; the mobile navigation bar cycles the view.
 
 ## History rendering
 

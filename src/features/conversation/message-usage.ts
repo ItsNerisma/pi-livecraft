@@ -58,6 +58,61 @@ export function turnUsageByMessage(
   }))
 }
 
+export interface RequestUsage {
+  firstTurn: number
+  lastTurn: number
+  tools: number
+  durationMs?: number
+  usage: MessageUsage
+}
+
+/** Group billed turns between user prompts without changing the indexes used by plans and analysis. */
+export function requestUsageByMessage(
+  messages: JsonObject[],
+  turns: ReadonlyMap<number, MessageUsage>,
+): Map<number, RequestUsage> {
+  const summaries = new Map<number, RequestUsage>()
+  let current: RequestUsage | undefined
+  let lastIndex = -1
+  let turnNumber = 0
+  messages.forEach((message, index) => {
+    if (message.role === 'user') {
+      if (current) summaries.set(lastIndex, current)
+      current = undefined
+      return
+    }
+    const usage = turns.get(index)
+    if (!usage) return
+    lastIndex = index
+    turnNumber++
+    const duration = message.durationMs
+    const tools = toolCallsInMessage(message).length
+    if (!current) {
+      current = {
+        firstTurn: turnNumber,
+        lastTurn: turnNumber,
+        tools,
+        durationMs: isNumber(duration) ? duration : undefined,
+        usage: { ...usage },
+      }
+      return
+    }
+    current.lastTurn = turnNumber
+    current.tools += tools
+    // A partial duration would look like a measurement of the whole request.
+    current.durationMs = current.durationMs !== undefined && isNumber(duration)
+      ? current.durationMs + duration
+      : undefined
+    current.usage.cacheRead += usage.cacheRead
+    current.usage.cacheMiss += usage.cacheMiss
+    current.usage.cacheWrite += usage.cacheWrite
+    current.usage.output += usage.output
+    current.usage.cost += usage.cost
+  })
+  if (current) summaries.set(lastIndex, current)
+  return summaries
+}
+
 /** Formats a date as a local 24-hour clock time (hh:mm:ss). */
 export function formatClockTime(date: Date): string | null {
   if (Number.isNaN(date.getTime())) return null

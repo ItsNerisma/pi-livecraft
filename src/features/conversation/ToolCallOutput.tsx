@@ -13,7 +13,7 @@ import { csvSourcePreview, parseCsvPreview, type CsvPreview } from './csv-previe
 import { ToolCallEditDiff } from './ToolCallEditDiff.tsx'
 import {
   lineLabel,
-  parseEditDiff,
+  type EditDiffLine,
   readContentDisplay,
   readStartingLineNumber,
   stripScripts,
@@ -225,14 +225,14 @@ export function ToolCallContent({
   content,
   onCollapse,
   renderingCode,
-  resultDetails,
+  diffLines,
   showEditDiff,
 }: {
   call: { name: string; args: unknown }
   content: string
   onCollapse: () => void
   renderingCode: boolean
-  resultDetails?: unknown
+  diffLines: EditDiffLine[]
   showEditDiff: boolean
 }) {
   if (renderingCode)
@@ -242,8 +242,6 @@ export function ToolCallContent({
       </section>
     )
 
-  const diffString = extractEditDiffString(resultDetails)
-  const diffLines = diffString ? parseEditDiff(diffString) : []
   const changes = showEditDiff && call.name === 'edit' ? toolEditChanges(call.args) : []
   if (diffLines.length > 0 || changes.length > 0)
     return (
@@ -318,11 +316,4 @@ export function ToolCallContent({
         : <pre>{content}</pre>}
     </section>
   )
-}
-
-/** Extracts the display-oriented diff string from Pi result details when available. */
-function extractEditDiffString(details: unknown): string | undefined {
-  if (typeof details !== 'object' || details === null) return undefined
-  const d = details as Record<string, unknown>
-  return typeof d.diff === 'string' ? d.diff : undefined
 }

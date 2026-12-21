@@ -1,5 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { resolveFileIcon } from '../../../shared/file-icon.ts'
+import { isObject } from '../../../shared/is-object.ts'
 import { Tooltip } from '../../components/Tooltip.tsx'
 import { CopyButton } from './CopyButton.tsx'
 import { canHighlightFile } from './file-preview.ts'
@@ -9,6 +10,7 @@ import {
   formatToolCallTooltip,
   formatToolData,
   lineLabel,
+  parseEditDiff,
   provisionalToolName,
   readContentDisplay,
   toolCallPresentation,
@@ -20,8 +22,6 @@ import {
 } from './tool-presentation.ts'
 import { ToolCallContent, ToolCallPreview } from './ToolCallOutput.tsx'
 import { toolContentText } from './tool-protocol.ts'
-
-export { Markdown } from './Markdown.tsx'
 
 /** Reports whether an element is in the viewport plus a vertical rendering margin. */
 function useInView(ref: RefObject<HTMLElement | null>, enabled: boolean): boolean {
@@ -150,6 +150,12 @@ export const ToolCallCard = memo(function ToolCallCard({
     && canHighlightFile(content)
   const isNearViewport = useInView(cardRef, hasCodePreview || hasRenderedPreview)
   const contentError = resultError
+  const diff = isObject(resultDetails) && typeof resultDetails.diff === 'string'
+    ? resultDetails.diff
+    : undefined
+  const diffLines = useMemo(() => diff ? parseEditDiff(diff) : [], [diff])
+  const added = diffLines.filter((line) => line.kind === 'added').length
+  const removed = diffLines.filter((line) => line.kind === 'removed').length
   const preview = useMemo(
     () =>
       display.kind === 'csv'
@@ -211,10 +217,31 @@ export const ToolCallCard = memo(function ToolCallCard({
           onClick={activate}
           type='button'
         >
-          <span aria-hidden='true'>⌘</span>
-          <span>
-            <strong aria-label={tooltip}>{headingName}</strong>
+          <span aria-hidden='true' className='tool-marker'>
+            {active
+              ? <span className='spinner tool-call-spinner' />
+              : (
+                <svg
+                  width='16'
+                  height='16'
+                  viewBox='0 0 24 24'
+                  fill='none'
+                  stroke='currentColor'
+                  strokeWidth='2'
+                  strokeLinecap='round'
+                  strokeLinejoin='round'
+                >
+                  <path
+                    d={contentError
+                      ? 'M6 6l12 12M6 18L18 6'
+                      : interrupted
+                      ? 'M9 5v14M15 5v14'
+                      : 'm4 12 5 5L20 6'}
+                  />
+                </svg>
+              )}
           </span>
+          <strong>{headingName}</strong>
           {presentation.headerDetail && displayedCommand && (
             <span className='tool-call-command'>
               <code aria-label={`Full command: ${presentation.headerDetail.title}`}>
@@ -245,31 +272,40 @@ export const ToolCallCard = memo(function ToolCallCard({
               ? `Output: ${partialOutputLineLabel} so far`
               : undefined}
           >
-            {active && presentation.pendingDetail && `${presentation.pendingDetail} · `}
             {hasResult
-              ? contentError
-                ? 'Failed'
-                : (
-                  <span aria-hidden='true'>
-                    ↘ {inputLength} car. · ↗ {outputLength} car.
-                    {durationLabel && ` · ⏱ ${durationLabel}`}
-                  </span>
-                )
+              ? contentError ? 'Failed' : (
+                <>
+                  {added > 0 && <span className='tool-added'>+{added}</span>}
+                  {removed > 0 && <span className='tool-removed'>−{removed}</span>}
+                  {durationLabel && <span className='tool-duration'>{durationLabel}</span>}
+                </>
+              )
               : interrupted
-              ? 'Generation interrupted'
+              ? 'Interrupted'
               : streaming
               ? 'Generating…'
               : partialOutput
-              ? <span aria-hidden='true'>↗ {partialOutputLineLabel}</span>
-              : 'In progress…'}
-            {active && (
-              <span
-                aria-label={streaming ? 'Arguments are being generated' : 'Tool in progress'}
-                className='spinner tool-call-spinner'
-                role='status'
-              />
-            )}
+              ? partialOutputLineLabel
+              : presentation.pendingDetail || 'In progress…'}
           </small>
+          {(semiDetailed || hasResult) && (
+            <svg
+              className='tool-chevron'
+              aria-hidden='true'
+              width='14'
+              height='14'
+              viewBox='0 0 16 16'
+            >
+              <path
+                d='m6 4 4 4-4 4'
+                fill='none'
+                stroke='currentColor'
+                strokeWidth='1.5'
+                strokeLinecap='round'
+                strokeLinejoin='round'
+              />
+            </svg>
+          )}
         </button>
       </Tooltip>
       <div className='conversation-actions tool-call-actions'>
@@ -286,7 +322,10 @@ export const ToolCallCard = memo(function ToolCallCard({
           <OpenFileButton cwd={workingDirectory} onError={onError} path={filePath} />
         )}
       </div>
-      <div className={`tool-call-body${hasBody && showDetails ? ' visible' : ''}`}>
+      <div
+        className={`tool-call-body${hasBody && showDetails ? ' visible' : ''}`}
+        inert={!showDetails}
+      >
         <div>
           {(streaming || interrupted) && (
             <>
@@ -351,9 +390,9 @@ export const ToolCallCard = memo(function ToolCallCard({
                   <ToolCallContent
                     call={{ name: toolName, args }}
                     content={content}
-                    onCollapse={() => setExpanded(false)}
+                    onCollapse={activate}
                     renderingCode={renderingCode}
-                    resultDetails={resultDetails}
+                    diffLines={diffLines}
                     showEditDiff={!contentError}
                   />
                 )

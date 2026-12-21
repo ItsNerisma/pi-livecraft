@@ -58,7 +58,13 @@ import {
 } from './features/notifications/tab-attention.ts'
 import { ToastStack, type Toast } from './features/notifications/ToastStack.tsx'
 import { sessionActivity, type PiConnection } from './features/conversation/activity.ts'
+import { PromptQueue } from './features/composer/PromptQueue.tsx'
 import { LiveConversation } from './features/conversation/Conversation.tsx'
+import { ConversationHeader } from './features/conversation/ConversationHeader.tsx'
+import {
+  conversationViewDetails,
+  type ConversationView,
+} from './features/conversation/conversation-view.ts'
 import { SessionTranscriptPane } from './features/conversation/SessionTranscriptPane.tsx'
 import { useConversationRuntime } from './features/conversation/useConversationRuntime.ts'
 import { AskUserQuestionDialog, ExtensionDialog } from './features/dialogs/Dialogs.tsx'
@@ -122,15 +128,6 @@ import {
 import './features/commands/commands.css'
 
 const emptyAgentOptions: string[] = []
-const conversationViewDetails = {
-  simple: { label: 'Simplified view', description: 'Messages only, without tool calls' },
-  'semi-detailed': {
-    label: 'Semi-detailed view',
-    description: 'Tool headers only; click one to expand it',
-  },
-  detailed: { label: 'Detailed view', description: 'Visible calls with expandable preview' },
-} as const
-type ConversationView = keyof typeof conversationViewDetails
 
 const gitRefreshDelayMs = 250
 /** Tools whose run creates a delegated Pi session in process, outside the manager. */
@@ -169,7 +166,7 @@ function App() {
       ? 'simple'
       : 'detailed'
   })
-  const conversationViewDetail = conversationViewDetails[conversationView]
+  const [focusMode, setFocusMode] = useState(false)
 
   // Dialogs and notifications
   const [agentOptions, setAgentOptions] = useState<Record<string, string[]>>({})
@@ -194,9 +191,7 @@ function App() {
   )
   const [gitSnapshot, setGitSnapshot] = useState<GitSnapshot | null>(null)
   const [quotas, setQuotas] = useState<QuotaSnapshot | null>(null)
-  const [activeRightWidget, setActiveRightWidget] = useState<RightWidget | null>(
-    readActiveRightWidget,
-  )
+  const [openWidgets, setOpenWidgets] = useState<RightWidget[]>(readRightWidgets)
   const [rightSidebarWidth, setRightSidebarWidth] = useState(() =>
     readRightSidebarWidth(
       window.localStorage.getItem('pi-livecraft.right-sidebar-width') ?? window
@@ -372,7 +367,8 @@ function App() {
   }, [showToast])
   const handleWorkspaceSelected = useCallback((): void => {
     setGitSnapshot(null)
-    setActiveRightWidget(null)
+    setOpenWidgets([])
+    setFocusMode(false)
   }, [])
   const handleSessionDraft = useCallback((sessionId: string, message: string): void => {
     setComposerDraftRequest({ id: crypto.randomUUID(), message, sessionId })
@@ -561,11 +557,16 @@ function App() {
     setRightSidebarWidth(nextWidth)
   }, [])
 
+  const showWidgets = useCallback((widgets: RightWidget[]) => {
+    // Keep the existing single-widget preference: restore the most recently opened section.
+    window.localStorage.setItem('pi-livecraft.right-sidebar-widget', widgets[0] ?? 'none')
+    setOpenWidgets(widgets)
+    setFocusMode(false)
+  }, [])
   const openRightWidget = useCallback((widget: RightWidget) => {
-    window.localStorage.setItem('pi-livecraft.right-sidebar-widget', widget)
-    setActiveRightWidget(widget)
+    showWidgets([widget])
     if (mobile) setPanel('widgets')
-  }, [mobile, setPanel])
+  }, [mobile, setPanel, showWidgets])
 
   // Theme preferences
   const selectTheme = useCallback((id: string) => {
@@ -1110,22 +1111,22 @@ function App() {
   const handleComposerSelectOpened = useCallback(() => setRequestedSelect(null), [])
   const analysisAvailable = selectedSession !== undefined
     && snapshotSessionId === selectedSession.id
+  const analysisOpen = analysisAvailable && openWidgets.includes('analysis')
   const toolExecutions = useSyncExternalStore(
     stream.subscribe,
-    analysisAvailable && activeRightWidget === 'analysis'
+    analysisOpen
       ? stream.getAnalysisTools
       : () => undefined,
   )
   const sessionAnalysis = useMemo(() =>
-    !analysisAvailable || activeRightWidget !== 'analysis'
+    !analysisOpen
       ? null
       : analyzeSession(snapshot.messages, snapshot.stats, selectedSession.status === 'running', {
         requestDurations: observedRequestDurations,
         toolDurations: observedToolDurations,
         toolExecutions,
       }), [
-    activeRightWidget,
-    analysisAvailable,
+    analysisOpen,
     observedRequestDurations,
     observedToolDurations,
     selectedSession,
@@ -1370,15 +1371,17 @@ function App() {
   }
 
   // Application layout
-  const rightPanelVisible = activeRightWidget === 'todo' || activeRightWidget === 'quotas'
-    || (activeRightWidget === 'analysis' && sessionAnalysis !== null)
-    || (activeRightWidget === 'git' && gitSnapshot?.repository === true)
+  const visibleWidgets = openWidgets.filter((id) =>
+    (id !== 'analysis' || analysisOpen) && (id !== 'git' || gitSnapshot?.repository)
+  )
+  const rightPanelVisible = visibleWidgets.length > 0
+  const focused = focusMode && !mobile && selectedSession !== undefined && !followedSession
 
   return (
     <div
       className={`app-shell ${workspaceSidebarCollapsed ? 'workspace-sidebar-collapsed ' : ''}${
         rightPanelVisible ? 'right-sidebar-visible' : 'right-sidebar-collapsed'
-      }`}
+      }${focused ? ' focus-mode' : ''}`}
       style={{
         '--right-sidebar-width': `${rightSidebarWidth}px`,
         '--workspace-sidebar-width': `${workspaceSidebarWidth}px`,
@@ -1397,7 +1400,9 @@ function App() {
             )}
           sessionName={followedSession?.name || selectedSession?.name || 'Pi Livecraft'}
           onTogglePanel={setPanel}
-          viewLabel={selectedSession && !followedSession ? conversationViewDetail.label : undefined}
+          viewLabel={selectedSession && !followedSession
+            ? conversationViewDetails[conversationView].label
+            : undefined}
           onCycleView={cycleConversationView}
         />
       )}
@@ -1455,6 +1460,24 @@ function App() {
           : selectedSession
           ? (
             <>
+              {!mobile && (
+                <ConversationHeader
+                  project={groups.find((group) => group.path === selectedSession.cwd)?.name ?? ''}
+                  session={selectedSession.name}
+                  view={conversationView}
+                  focused={focused}
+                  panelOpen={rightPanelVisible}
+                  onViewChange={(view) => {
+                    setConversationView(view)
+                    window.localStorage.setItem('pi-livecraft.conversation-view', view)
+                  }}
+                  onFocusToggle={() => setFocusMode(!focused)}
+                  onPanelToggle={() =>
+                    showWidgets(
+                      rightPanelVisible ? [] : [gitSnapshot?.repository ? 'git' : 'todo'],
+                    )}
+                />
+              )}
               {(snapshotSessionId === selectedSession.id || loadingPhase === 'exiting') && (
                 <>
                   <LiveConversation
@@ -1468,93 +1491,52 @@ function App() {
                     navigationRequest={conversationNavigation}
                     onError={handleConversationError}
                     onFork={handleForkConversation}
-                    pendingPrompts={pendingPrompts}
                     repositoryRoot={gitSnapshot?.root}
                     scrollToBottomRequest={scrollToBottomRequest}
                     workingDirectory={selectedSession.cwd}
                     sessionId={selectedSession.id}
                     toolDurations={observedToolDurations}
                   />
-                  <div className={`chat-detail-control ${conversationView}`} hidden={mobile}>
-                    <button
-                      aria-label={`${conversationViewDetail.label}. ${conversationViewDetail.description}. Hover or focus to choose another view.`}
-                      className={`chat-detail-toggle ${conversationView}`}
-                      onClick={cycleConversationView}
-                      type='button'
-                    >
-                      <span aria-hidden='true' className='chat-detail-toggle-icon'>⌘</span>
-                      <span className='chat-detail-toggle-copy'>
-                        <strong>{conversationViewDetail.label}</strong>
-                        <small>{conversationViewDetail.description}</small>
-                      </span>
-                    </button>
-                    <div
-                      aria-label='Conversation view options'
-                      className='chat-detail-view-menu'
-                      role='group'
-                    >
-                      {(['simple', 'semi-detailed', 'detailed'] as const).map((view) => {
-                        const detail = conversationViewDetails[view]
-                        return (
-                          <button
-                            aria-pressed={view === conversationView}
-                            className={`chat-detail-option ${view}${
-                              view === conversationView ? ' selected' : ''
-                            }`}
-                            key={view}
-                            onClick={() => {
-                              setConversationView(view)
-                              window.localStorage.setItem('pi-livecraft.conversation-view', view)
-                            }}
-                            type='button'
-                          >
-                            <span aria-hidden='true' className='chat-detail-option-mark' />
-                            <span className='chat-detail-option-copy'>
-                              <strong>{detail.label}</strong>
-                              <small>{detail.description}</small>
-                            </span>
-                          </button>
-                        )
-                      })}
-                    </div>
-                  </div>
                   <div className='composer-area'>
-                    {/* A completed plan moves into the conversation; only live steps stay here. */}
-                    {plan && !plan.complete && (
-                      <PlanPanel
-                        key={`plan:${selectedSession.id}`}
-                        plan={plan}
-                        running={agentTurnRunning}
-                        sessionId={selectedSession.id}
-                      />
-                    )}
-                    {(goal || goalArmed) && (
-                      <GoalBanner
-                        objective={goal ? goalSummary(goal.objective) : ''}
-                        status={goal?.status === 'paused'
-                          ? 'Paused'
-                          : goal?.status === 'budget_limited'
-                          ? 'Budget reached'
-                          : null}
-                        onResume={goal?.status === 'paused' ? handleGoalResume : undefined}
-                        onStop={handleGoalStop}
-                      />
-                    )}
-                    {questionnaire && questionnaireInComposer && (
-                      <AskUserQuestionDialog
-                        canMinimize
-                        dialog={questionnaire}
-                        key={String(
-                          questionnaire
-                            .request
-                            .id,
-                        )}
-                        sessionName={selectedSession.name}
-                        onClose={() => closeDialog(questionnaire)}
-                        onError={(cause) => showToast('error', messageOf(cause))}
-                      />
-                    )}
                     <ToastStack onDismiss={dismissToast} toasts={visibleToasts} />
+                    <div className='composer-context'>
+                      {/* A completed plan moves into the conversation; only live steps stay here. */}
+                      {plan && !plan.complete && (
+                        <PlanPanel
+                          key={`plan:${selectedSession.id}`}
+                          plan={plan}
+                          running={agentTurnRunning}
+                          sessionId={selectedSession.id}
+                        />
+                      )}
+                      {(goal || goalArmed) && (
+                        <GoalBanner
+                          objective={goal ? goalSummary(goal.objective) : ''}
+                          status={goal?.status === 'paused'
+                            ? 'Paused'
+                            : goal?.status === 'budget_limited'
+                            ? 'Budget reached'
+                            : null}
+                          onResume={goal?.status === 'paused' ? handleGoalResume : undefined}
+                          onStop={handleGoalStop}
+                        />
+                      )}
+                      {questionnaire && questionnaireInComposer && (
+                        <AskUserQuestionDialog
+                          canMinimize
+                          dialog={questionnaire}
+                          key={String(
+                            questionnaire
+                              .request
+                              .id,
+                          )}
+                          sessionName={selectedSession.name}
+                          onClose={() => closeDialog(questionnaire)}
+                          onError={(cause) => showToast('error', messageOf(cause))}
+                        />
+                      )}
+                      <PromptQueue prompts={pendingPrompts} />
+                    </div>
                     <Composer
                       key={selectedSession.id}
                       session={selectedSession}
@@ -1652,7 +1634,7 @@ function App() {
         mobileOpen={panel === 'widgets'}
         onMobileClose={closePanel}
         activeSessionId={selectedId}
-        activeWidget={activeRightWidget}
+        openWidgets={visibleWidgets}
         analysis={sessionAnalysis}
         analysisAvailable={analysisAvailable}
         compactingSessionIds={compactingSessionIds}
@@ -1712,12 +1694,7 @@ function App() {
           createSessionInWorkspace(workspacePath, { initialMessage: message })}
         onTodoStartSession={(message) =>
           createSessionInWorkspace(workspacePath, { draftMessage: message })}
-        onWidgetSelect={(widget) =>
-          setActiveRightWidget((current) => {
-            const next = current === widget ? null : widget
-            window.localStorage.setItem('pi-livecraft.right-sidebar-widget', next ?? 'none')
-            return next
-          })}
+        onWidgetsChange={showWidgets}
       />
 
       {newSessionDialogOpen && (
@@ -1832,12 +1809,14 @@ function readTerminalCommand(): string {
   return stored && stored.trim() && stored.includes('{cwd}') ? stored : ''
 }
 
-/** Restores the last-selected right sidebar widget, falling back to git when not collapsed. */
-function readActiveRightWidget(): RightWidget | null {
+function readRightWidgets(): RightWidget[] {
   const stored = window.localStorage.getItem('pi-livecraft.right-sidebar-widget')
-  if (isRightWidget(stored)) return stored
-  if (stored === 'none') return null
-  return window.localStorage.getItem('pi-livecraft.git-sidebar-collapsed') === 'true' ? null : 'git'
+  if (isRightWidget(stored)) return [stored]
+  if (
+    stored === 'none'
+    || window.localStorage.getItem('pi-livecraft.git-sidebar-collapsed') === 'true'
+  ) return []
+  return ['git', 'todo', 'quotas']
 }
 
 function isManagerRuntimeStatus(value: unknown): value is ManagerRuntimeStatus {
