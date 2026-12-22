@@ -180,8 +180,21 @@
 }
 
 .empty-conversation, .welcome {
+  --welcome-width: 540px;
   color: var(--muted);
   text-align: center;
+}
+@media (width > 900px) {
+  /* Center on the window, but keep the widest welcome block between the sidebars.
+     Move only the loading contents so the overlay still covers the workspace. */
+  .empty-conversation, .welcome:not(.session-loading), .session-loading > * {
+    --center-room: max(0px, (100cqi - var(--welcome-width)) / 2);
+    translate: clamp(
+      -1 * var(--center-room),
+      50vw - var(--projects-width) - 50cqi,
+      var(--center-room)
+    );
+  }
 }
 .empty-conversation {
   position: absolute;
@@ -194,7 +207,7 @@
 .welcome {
   align-self: center;
   margin: auto;
-  max-width: 540px;
+  max-width: var(--welcome-width);
   padding: 30px;
 }
 .empty-conversation h2, .welcome h1 {

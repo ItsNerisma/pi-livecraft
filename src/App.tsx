@@ -276,6 +276,7 @@ function App() {
 
   // Conversation timing and quotas
   const quotaAutoRefreshAtRef = useRef(new Map<string, number>())
+  const quotaReadVersion = useRef(0)
   const quotasRef = useRef(quotas)
   quotasRef.current = quotas
 
@@ -536,7 +537,9 @@ function App() {
   }, [refreshSnapshot, reloadManagedSession])
 
   const model = isObject(snapshot.state?.model) ? snapshot.state.model : undefined
-  const currentQuotaProvider = quotaProviderForModel(model?.provider)
+  const currentQuotaProvider = snapshotSessionId === selectedId
+    ? quotaProviderForModel(model?.provider)
+    : undefined
   const currentQuotaProviderRef = useRef(currentQuotaProvider)
   currentQuotaProviderRef.current = currentQuotaProvider
 
@@ -683,6 +686,13 @@ function App() {
     }
   }, [revealDelegatedSession])
 
+  /** A slow cache read must not replace a newer report with an empty rail. */
+  const readQuotas = useCallback(async () => {
+    const version = ++quotaReadVersion.current
+    const cached = await getQuotas().catch(() => undefined)
+    if (version === quotaReadVersion.current && cached) setQuotas(cached)
+  }, [])
+
   /** Refreshes quotas, allowing manual clicks to bypass automatic throttling. */
   const refreshSessionQuotas = useCallback(
     async (sessionId: string, automatic: boolean): Promise<void> => {
@@ -703,13 +713,16 @@ function App() {
       }
       try {
         setQuotas((current) => current && { ...current, refreshing: true })
-        setQuotas(await refreshQuotas(sessionId, automatic))
+        const report = await refreshQuotas(sessionId, automatic)
+        quotaReadVersion.current++
+        setQuotas(report)
       } catch (cause) {
         if (!automatic) showToast('error', messageOf(cause))
-        setQuotas(await getQuotas().catch(() => quotasRef.current))
+        setQuotas((current) => current && { ...current, refreshing: false })
+        await readQuotas()
       }
     },
-    [showToast],
+    [readQuotas, showToast],
   )
 
   /** Sends /agent to Pi, intercepts the resulting selector silently, and caches its options. */
@@ -748,8 +761,13 @@ function App() {
     delegatedSessionRefreshTimersRef.current.clear()
   }, [])
   useEffect(() => {
-    void getQuotas().then(setQuotas).catch(() => undefined)
-  }, [])
+    void readQuotas()
+  }, [readQuotas])
+
+  useEffect(() => {
+    if (selectedId && currentQuotaProvider && piConnection === 'connected')
+      void refreshSessionQuotas(selectedId, true)
+  }, [currentQuotaProvider, piConnection, refreshSessionQuotas, selectedId])
 
   // Selected session synchronization
   useEffect(() => setConversationNavigation(undefined), [selectedId])
@@ -814,7 +832,7 @@ function App() {
         event.type === 'extension_ui_request' && event.method === 'setStatus'
         && event.statusKey === 'pi-livecraft.quotas'
       ) {
-        void getQuotas().then(setQuotas).catch(() => undefined)
+        void readQuotas()
       }
       if (
         event.type === 'extension_ui_request' && isBlockingDialog(event) && !isAgentSelector(event)
@@ -871,6 +889,7 @@ function App() {
       handlePiEvent,
       markSessionCompleted,
       refreshSnapshot,
+      readQuotas,
       refreshSessionQuotas,
       refreshSessions,
       revealDelegatedSession,

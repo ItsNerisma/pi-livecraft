@@ -16,6 +16,8 @@ The widget never invents a missing limit or treats absent data as zero. An open 
 
 ## Refresh behavior
 
+When the selected session's snapshot identifies a supported provider, Livecraft requests a reading even if the widget is closed. Session changes, reconnects, and completed turns share the 30-second automatic refresh limit. A recent provider reading is reused across sessions.
+
 The refresh button asks Pi for a new provider report and remains disabled while that request is running. The backend deduplicates concurrent refreshes and restores cached readings after its own restart.
 
 Claude and OpenCode Go report through metered endpoints that tolerate few requests, so the extension keeps each of those readings for three minutes. A refused request leaves that reading marked stale instead of clearing it.
