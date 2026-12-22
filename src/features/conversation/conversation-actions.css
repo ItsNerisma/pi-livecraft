@@ -59,6 +59,9 @@
 pre.conversation-code-block {
   padding-right: 48px;
 }
+pre.conversation-code-block:has(.run-bash) {
+  padding-right: 80px;
+}
 .conversation-code-actions {
   position: absolute;
   top: 5px;

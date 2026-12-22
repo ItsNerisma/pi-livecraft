@@ -85,6 +85,8 @@ Messages and tool calls expose contextual actions through explicit composition r
 Action components are implementations, not the extension contract. `CopyButton.tsx` uses the browser Clipboard API, while `OpenFileButton.tsx` delegates to the local backend so the operating system can launch the file. Both report failures through `onError` and expose accessible labels through the shared `Tooltip` component.
 
 - Text messages expose one copy action when `visibleText()` returns content.
+- Completed assistant answers offer **Run Bash** next to Copy on closed `bash`, `sh`, and `shell` fences. The confirmation shows the whole script and the session directory. Reasoning, tool previews, user messages, and read-only transcripts never offer execution.
+- `runConversationBash` sends Pi's `bash` RPC to the original session. The thread shows a pending tool card, then the `bashExecution` entry from the snapshot, even for silent commands. Pi includes that entry on the next model request, so the browser sends a short continuation prompt after success or a nonzero exit, but not after cancellation or an RPC failure. The prompt does not duplicate terminal output.
 - Forkable user messages expose an action that starts a Pi fork before that prompt, refreshes the
   active branch, and places Pi's returned prompt text in the composer for editing.
 - Tool calls always expose their serialized input (`↘`) and expose raw output (`↗`) once a result exists, including error results.

@@ -182,6 +182,7 @@ export function visibleSessionMessages(messages: JsonObject[]): JsonObject[] {
     message.role === 'user'
     || message.role === 'assistant'
     || message.role === 'toolResult'
+    || message.role === 'bashExecution'
     || (message.role === 'custom' && message.display === true
       && typeof message.customType === 'string')
   )

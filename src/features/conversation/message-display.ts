@@ -14,6 +14,8 @@ export function reasoningTextForDisplay(role: unknown, text: string): string {
 export function isVisibleConversationMessage(message: JsonObject): boolean {
   const role = message.role
   if (role === 'custom') return message.display === true && typeof message.customType === 'string'
+  if (role === 'bashExecution')
+    return typeof message.command === 'string' && !!message.command.trim()
   return (role === 'user' || role === 'assistant' || role === 'system')
     && hasVisibleContent(message.content ?? message.output)
 }

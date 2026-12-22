@@ -1,7 +1,8 @@
 import { lazy, memo, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
-import ReactMarkdown from 'react-markdown'
+import ReactMarkdown, { type ExtraProps } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { CopyablePre } from './CodeBlock.tsx'
+import { bashCommand } from './bash-execution.ts'
 import { parseMarkdownFrontmatter } from './markdown-frontmatter.ts'
 import { streamingMarkdownBlocks, streamingMarkdownIntervalMs } from './streaming-markdown.ts'
 
@@ -29,24 +30,15 @@ const highlightedLanguages = new Set([
   'typescript',
 ])
 
-/** Minimal shape of the HAST nodes React-Markdown hands to block renderers. */
-interface MarkdownNode {
-  children?: MarkdownNode[]
-  properties?: Record<string, unknown>
-  tagName?: string
-  type?: string
-  value?: string
-}
-
-/** Returns the source of a Mermaid fenced block and nothing for any other block. */
-function readMermaidSource(node: MarkdownNode | undefined): string | null {
-  const code = node?.children?.[0]
+function readCodeBlock(node: ExtraProps['node']) {
+  const code = node?.children[0]
   if (code?.type !== 'element' || code.tagName !== 'code') return null
-  const className = code.properties?.className
+  const className = code.properties.className
   const classes = Array.isArray(className) ? className : [className]
-  if (!classes.includes('language-mermaid')) return null
-  const source = (code.children ?? []).map((child) => child.value ?? '').join('').trim()
-  return source || null
+  const tag = classes.find((name) => typeof name === 'string' && name.startsWith('language-'))
+  if (typeof tag !== 'string') return null
+  const source = code.children.map((child) => child.type === 'text' ? child.value : '').join('')
+  return { language: tag.slice('language-'.length), source }
 }
 
 /** Defers syntax highlighting until a fenced block approaches the viewport. */
@@ -105,12 +97,14 @@ function MarkdownCode({
 export const Markdown = memo(function Markdown(
   {
     children,
+    allowBash = false,
     copyablePre = false,
     onError,
     renderFrontmatter = false,
     streaming = false,
   }: {
     children: string
+    allowBash?: boolean
     copyablePre?: boolean
     onError?: (cause: unknown) => void
     renderFrontmatter?: boolean
@@ -168,6 +162,7 @@ export const Markdown = memo(function Markdown(
   }
   return (
     <MarkdownBody
+      allowBash={allowBash}
       copyablePre={copyablePre}
       onError={onError}
       renderFrontmatter={renderFrontmatter}
@@ -203,6 +198,7 @@ const StreamingMarkdown = memo(function StreamingMarkdown(
 const MarkdownBody = memo(function MarkdownBody(
   {
     children,
+    allowBash = false,
     copyablePre,
     deferHighlighting = false,
     onError,
@@ -210,6 +206,7 @@ const MarkdownBody = memo(function MarkdownBody(
     streaming,
   }: {
     children: string
+    allowBash?: boolean
     copyablePre: boolean
     deferHighlighting?: boolean
     onError?: (cause: unknown) => void
@@ -219,8 +216,6 @@ const MarkdownBody = memo(function MarkdownBody(
 ) {
   const frontmatter = renderFrontmatter ? parseMarkdownFrontmatter(children) : null
   const body = frontmatter?.body ?? children
-  const codeBlock = (code: ReactNode) =>
-    copyablePre ? <CopyablePre onError={onError}>{code}</CopyablePre> : <pre>{code}</pre>
 
   return (
     <>
@@ -253,10 +248,20 @@ const MarkdownBody = memo(function MarkdownBody(
           pre: ({ children: code, node }) => {
             // A streamed fence is still being written: every intermediate source is invalid, so it
             // stays plain code until the message is complete.
-            const source = streaming
-              ? null
-              : readMermaidSource(node as MarkdownNode | undefined)
-            if (!source) return codeBlock(code)
+            const block = streaming ? null : readCodeBlock(node)
+            const source = block?.language === 'mermaid' ? block.source.trim() : ''
+            if (!source) {
+              if (!copyablePre) return <pre>{code}</pre>
+              const position = node?.position
+              const command = allowBash && block && position
+                ? bashCommand(
+                  block.language,
+                  block.source,
+                  body.slice(position.start.offset, position.end.offset),
+                )
+                : undefined
+              return <CopyablePre command={command} onError={onError}>{code}</CopyablePre>
+            }
             const plain = <CopyablePre onError={onError}>{code}</CopyablePre>
             return (
               <Suspense fallback={plain}>

@@ -147,7 +147,12 @@ function renderContent(
 ): ReactNode {
   if (typeof content === 'string')
     return (
-      <Markdown copyablePre={role === 'assistant'} onError={onError} streaming={streaming}>
+      <Markdown
+        allowBash={role === 'assistant'}
+        copyablePre={role === 'assistant'}
+        onError={onError}
+        streaming={streaming}
+      >
         {content}
       </Markdown>
     )
@@ -179,6 +184,7 @@ function renderContent(
         if (part.type === 'text' && typeof part.text === 'string')
           return (
             <Markdown
+              allowBash={role === 'assistant'}
               copyablePre={role === 'assistant'}
               key={`text-${contentIndex}`}
               onError={onError}

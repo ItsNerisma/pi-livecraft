@@ -121,7 +121,9 @@ export class PiProcess extends EventEmitter {
   /** Associates a command with an RPC response and rejects the promise if Pi takes too long. */
   request(
     command: JsonObject,
-    timeoutMs = (command.type === 'prompt' || command.type === 'compact') ? 10 * 60_000 : 30_000,
+    timeoutMs = command.type === 'prompt' || command.type === 'compact' || command.type === 'bash'
+      ? 10 * 60_000
+      : 30_000,
   ): Promise<JsonObject> {
     const id = randomUUID()
     return new Promise((resolve, reject) => {

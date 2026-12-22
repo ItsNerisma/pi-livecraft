@@ -7,6 +7,7 @@ import {
 import { isObject } from '../../../shared/is-object.ts'
 import type { JsonObject, SessionSnapshot } from '../../../shared/types.ts'
 import { agentTurnFromSnapshot, piSessionBusy } from './agent-turn.ts'
+import { runConversationBash } from './bash-execution.ts'
 import { activityForPiEvent, type Activity } from './activity.ts'
 import { advanceEventSequence } from './event-sequence.ts'
 import {
@@ -77,6 +78,7 @@ export function useConversationRuntime(
   const [pendingPrompts, setPendingPrompts] = useState<PendingPrompt[]>([])
   const [activity, setActivity] = useState<Activity | null>(null)
   const [agentTurnRunning, setAgentTurnRunning] = useState(false)
+  const [pendingBash, setPendingBash] = useState<Record<string, string>>({})
   const [plan, setPlan] = useState<PlanState | undefined>()
   const [observedToolDurations, setObservedToolDurations] = useState<ReadonlyMap<string, number>>(
     new Map(),
@@ -422,6 +424,20 @@ export function useConversationRuntime(
   }, [stream])
 
   const clearActivity = useCallback((): void => setActivity(null), [])
+  const runBash = useCallback(async (command: string) => {
+    setPendingBash((pending) => ({ ...pending, [selectedId]: command }))
+    try {
+      await runConversationBash(selectedId, command)
+    } finally {
+      setPendingBash((pending) => {
+        const next = { ...pending }
+        delete next[selectedId]
+        return next
+      })
+      if (selectedIdRef.current === selectedId) await refreshSnapshot(selectedId)
+    }
+  }, [refreshSnapshot, selectedId])
+
   const resetEventSequence = useCallback((): void => {
     appliedPiEventSequenceRef.current = 0
   }, [])
@@ -436,8 +452,10 @@ export function useConversationRuntime(
     handlePiEvent,
     observedRequestDurations,
     observedToolDurations,
+    pendingBash: pendingBash[selectedId],
     pendingPrompts,
     plan,
+    runBash,
     refreshSnapshot,
     removeLiveMessage,
     removePendingPrompt,

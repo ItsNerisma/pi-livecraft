@@ -27,6 +27,8 @@ import { toolCallsInMessage, toolResultInMessage, type ToolExecution } from './t
 import type { SessionAnalysisTarget } from '../session-analysis/session-analysis.ts'
 import { ActivityIndicator } from './ActivityIndicator.tsx'
 import { MessageCard, RequestSummary } from './MessageCard.tsx'
+import { BashActionProvider } from './CodeBlock.tsx'
+import { bashOutput } from './bash-execution.ts'
 import { UserMessageRail } from './UserMessageRail.tsx'
 import { isVisibleConversationMessage } from './message-display.ts'
 import { ToolCallCard } from './ToolCallCard.tsx'
@@ -59,14 +61,19 @@ const noLiveToolCalls: ReadonlySet<string> = new Set()
 
 /** Keep high-frequency updates below App so typing and sidebars do not compete with the stream. */
 export function LiveConversation(
-  { stream, ...props }:
+  { stream, onRunBash, ...props }:
     & Omit<ComponentProps<typeof Conversation>, 'liveMessages' | 'toolExecutions'>
     & {
       stream: ConversationStream
+      onRunBash: ((command: string) => Promise<void>) | null
     },
 ) {
   const frame = useSyncExternalStore(stream.subscribe, stream.getSnapshot)
-  return <Conversation {...props} {...frame} />
+  return (
+    <BashActionProvider run={onRunBash} workingDirectory={props.workingDirectory}>
+      <Conversation {...props} {...frame} />
+    </BashActionProvider>
+  )
 }
 
 /** Assembles history, the live stream, and tool executions according to the selected detail level. */
@@ -79,6 +86,7 @@ export function Conversation(
     liveMessages,
     conversationView,
     navigationRequest,
+    pendingBash,
     repositoryRoot,
     scrollToBottomRequest,
     sessionId,
@@ -95,6 +103,7 @@ export function Conversation(
     liveMessages: LiveMessage[]
     conversationView: 'simple' | 'semi-detailed' | 'detailed'
     navigationRequest?: { id: number; target: SessionAnalysisTarget }
+    pendingBash?: string
     repositoryRoot?: string | null
     scrollToBottomRequest: number
     sessionId: string
@@ -473,9 +482,24 @@ export function Conversation(
                   key={entry.key}
                 >
                   {byline}
-                  {isVisibleConversationMessage(message) && (
-                    <MessageCard message={message} onError={onError} onFork={onFork} />
-                  )}
+                  {message.role === 'bashExecution'
+                    ? (
+                      <ToolCallCard
+                        args={{ command: message.command }}
+                        hasResult
+                        id={`bash:${index}`}
+                        name='bash'
+                        onError={onError}
+                        resultContent={bashOutput(message)}
+                        resultError={message.cancelled === true
+                          || (typeof message.exitCode === 'number' && message.exitCode !== 0)}
+                        semiDetailed={semiDetailed}
+                        workingDirectory={workingDirectory}
+                      />
+                    )
+                    : isVisibleConversationMessage(message) && (
+                      <MessageCard message={message} onError={onError} onFork={onFork} />
+                    )}
                   {calls.map((call) => {
                     const execution = executionsByCallId.get(call.id)
                     const result = resultsByCallId.get(call.id) ?? execution?.result
@@ -654,6 +678,17 @@ export function Conversation(
                 </Fragment>
               )
             })}
+          {pendingBash && (
+            <ToolCallCard
+              args={{ command: pendingBash }}
+              hasResult={false}
+              id='pending-bash'
+              name='bash'
+              onError={onError}
+              semiDetailed={semiDetailed}
+              workingDirectory={workingDirectory}
+            />
+          )}
           {visibleMessages.length === 0 && live.pending.length === 0 && !activity
             && (
               <div className='empty-conversation'>

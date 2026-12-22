@@ -37,8 +37,8 @@ starts the other five commands in parallel. This keeps the snapshot's potentiall
 | `get_session_stats` | Token usage, total cost, context window pressure |
 | `get_fork_messages` | User-message entry IDs that can start a fork |
 
-The backend follows the active entry branch, keeps user, assistant, tool-result, and explicitly
-visible custom messages, marks forkable user messages with their entry ID, and represents
+The backend follows the active entry branch, keeps user, assistant, tool-result, `bashExecution`,
+and explicitly visible custom messages, marks forkable user messages with their entry ID, and represents
 compactions as visible custom messages. It then assembles
 the result into a `SessionSnapshot` and sends it to the frontend as JSON. These six commands are
 the only ones called as part of snapshot refreshes; you never need to invoke them yourself.
@@ -71,7 +71,7 @@ The function returns the raw Pi response (`{ success: boolean, data?: unknown,
 error?: string }`). There is no typed wrapper — the response shape depends on
 the command.
 
-Commands already wired in the UI (`prompt`, `steer`, `follow_up`, `abort`,
+Commands already wired in the UI (`bash`, `prompt`, `steer`, `follow_up`, `abort`,
 `set_model`, `set_thinking_level`) go through the same `sendPiCommand`
 function, called from the feature that needs them.
 

@@ -502,9 +502,11 @@ function App() {
     handlePiEvent,
     observedRequestDurations,
     observedToolDurations,
+    pendingBash,
     pendingPrompts,
     plan,
     refreshSnapshot,
+    runBash,
     removeLiveMessage,
     removePendingPrompt,
     resetEventSequence,
@@ -1543,7 +1545,12 @@ function App() {
                     messages={snapshot.messages}
                     navigationRequest={conversationNavigation}
                     onError={handleConversationError}
-                    onFork={handleForkConversation}
+                    onFork={pendingBash ? undefined : handleForkConversation}
+                    pendingBash={pendingBash}
+                    onRunBash={snapshotSessionId === selectedSession.id
+                        && !displayedActivity && !agentTurnRunning && !pendingBash
+                      ? runBash
+                      : null}
                     repositoryRoot={gitSnapshot?.root}
                     scrollToBottomRequest={scrollToBottomRequest}
                     workingDirectory={selectedSession.cwd}
