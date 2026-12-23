@@ -55,6 +55,8 @@ interface ToolCallCardProps {
   repositoryRoot?: string | null
   partialResultContent?: unknown
   resultContent?: unknown
+  deferredOutputLength?: number
+  loadOutput?: (id: string) => Promise<string>
   resultDetails?: unknown
   resultError?: boolean
   semiDetailed?: boolean
@@ -77,6 +79,8 @@ export const ToolCallCard = memo(function ToolCallCard({
   partialResultContent,
   repositoryRoot,
   resultContent,
+  deferredOutputLength,
+  loadOutput,
   resultDetails,
   resultError,
   semiDetailed = false,
@@ -91,7 +95,8 @@ export const ToolCallCard = memo(function ToolCallCard({
   const filePath = toolName === 'read' || toolName === 'write' || toolName === 'edit'
     ? toolFilePath(args)
     : null
-  const [expanded, setExpanded] = useState(toolName === 'edit')
+  const [expanded, setExpanded] = useState(toolName === 'edit' && !loadOutput)
+  const [loadingOutput, setLoadingOutput] = useState(false)
   const [semiExpanded, setSemiExpanded] = useState(false)
   const [partialOutputExpanded, setPartialOutputExpanded] = useState(false)
   const [codeRendered, setCodeRendered] = useState(false)
@@ -110,7 +115,7 @@ export const ToolCallCard = memo(function ToolCallCard({
   const partialOutputPreviewText = partialOutputTruncated
     ? `${partialOutput.slice(0, maxPreviewChars)}…`
     : partialOutput
-  const outputLength = output.length
+  const outputLength = deferredOutputLength ?? output.length
   const durationLabel = durationMs === undefined ? undefined : formatDuration(durationMs)
   const displayedOutput = output || 'No output.'
   const display = toolOutputDisplay(toolName, args, output, resultError)
@@ -188,13 +193,25 @@ export const ToolCallCard = memo(function ToolCallCard({
   }, [semiDetailed])
 
   /** Expands the call from its header-only presentation or toggles its full result. */
-  const activate = () => {
+  const activate = async () => {
+    if (loadingOutput) return
+    if (loadOutput) {
+      setLoadingOutput(true)
+      try {
+        await loadOutput(id)
+      } catch (cause) {
+        if (!(cause instanceof DOMException && cause.name === 'AbortError')) onError(cause)
+        return
+      } finally {
+        setLoadingOutput(false)
+      }
+    }
     if (semiDetailed) {
       if (!semiExpanded) setExpanded(true)
       setSemiExpanded((isExpanded) => !isExpanded)
       return
     }
-    setExpanded((isExpanded) => !isExpanded)
+    setExpanded((isExpanded) => loadOutput ? true : !isExpanded)
   }
 
   const showDetails = !semiDetailed || semiExpanded
@@ -212,14 +229,19 @@ export const ToolCallCard = memo(function ToolCallCard({
     >
       <Tooltip label={tooltip}>
         <button
-          aria-expanded={semiDetailed ? semiExpanded : hasResult ? expanded : undefined}
+          aria-expanded={semiDetailed
+            ? semiExpanded
+            : hasResult
+            ? expanded && !loadOutput
+            : undefined}
           className='tool-call-heading'
-          disabled={!hasResult && !semiDetailed}
+          aria-busy={loadingOutput || undefined}
+          disabled={loadingOutput || (!hasResult && !semiDetailed)}
           onClick={activate}
           type='button'
         >
           <span aria-hidden='true' className='tool-marker'>
-            {active
+            {active || loadingOutput
               ? <span className='spinner tool-call-spinner' />
               : (
                 <svg
@@ -316,7 +338,7 @@ export const ToolCallCard = memo(function ToolCallCard({
             direction='output'
             label='Copy tool output'
             onError={onError}
-            value={output}
+            value={loadOutput ? () => loadOutput(id) : output}
           />
         )}
         {hasResult && !contentError && filePath && (
@@ -386,7 +408,19 @@ export const ToolCallCard = memo(function ToolCallCard({
           )}
           {hasResult && (
             <div className={animateLiveChanges ? 'tool-call-result entering' : 'tool-call-result'}>
-              {expanded
+              {loadOutput
+                ? (
+                  <button
+                    className='tool-call-preview'
+                    disabled={loadingOutput}
+                    onClick={activate}
+                    type='button'
+                  >
+                    <pre>{preview.text}</pre>
+                    <span>{loadingOutput ? 'Loading output…' : 'View full output'}</span>
+                  </button>
+                )
+                : expanded
                 ? (
                   <ToolCallContent
                     call={{ name: toolName, args }}

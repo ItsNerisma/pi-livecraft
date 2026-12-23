@@ -209,7 +209,10 @@ export interface PromptTemplate {
 }
 
 export interface ConversationMessage extends JsonObject {
+  role?: unknown
   forkEntryId?: string
+  /** A large tool result has only a preview; the count describes the complete text. */
+  deferredOutputLength?: number
 }
 
 /** Model, thinking level, and agent a session ran with, as recorded in its file. */
@@ -244,12 +247,20 @@ export interface SessionSnapshot {
   liveEvents: Array<{ data: JsonObject; sequence: number }>
 }
 
+/** History indexes are absolute within the validated active branch. End is exclusive. */
+export interface HistoryPage {
+  start: number
+  messages: ConversationMessage[]
+}
+
 /** Opt-in HTTP snapshot. The client already holds the first `retainedMessages` messages. */
 export interface SessionSnapshotUpdate
   extends Pick<SessionSnapshot, 'state' | 'stats' | 'liveEvents' | 'messages' | 'goal'>
 {
   revision: string
   retainedMessages: number
+  /** On a windowed reset, earlier slots carry index metadata, not renderable messages. */
+  historyStart?: number
   /** Null only when all three lists match the revision supplied by the client. */
   catalog: Pick<SessionSnapshot, 'models' | 'commands' | 'promptTemplates'> | null
 }

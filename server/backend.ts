@@ -38,6 +38,7 @@ import {
   activeSessionGoal,
   activeSessionMessages,
   LiveSessionEvents,
+  historyPage,
   snapshotUpdate,
 } from './session-snapshot.ts'
 import { readPiSessionTranscript } from './session-transcript.ts'
@@ -487,30 +488,44 @@ async function route(request: IncomingMessage, response: ServerResponse): Promis
     return
   }
 
+  const historyMatch = url.pathname.match(/^\/api\/sessions\/([^/]+)\/history$/)
+  if (method === 'GET' && historyMatch) {
+    const revision = request.headers['x-livecraft-snapshot']
+    const start = url.searchParams.get('start')
+    const end = url.searchParams.get('end')
+    if (typeof revision !== 'string' || !/^\d+$/.test(start ?? '') || !/^\d+$/.test(end ?? '')) {
+      throw new HttpError(400, 'Missing history range or revision')
+    }
+    const { messages } = await readActiveHistory(decodeURIComponent(historyMatch[1]))
+    const page = await historyPage(
+      messages,
+      revision,
+      Number(start),
+      Number(end),
+      url.searchParams.get('output') === 'full',
+    )
+    if (!page)
+      throw new HttpError(409, 'Session history changed. Refresh the session and try again.')
+    await sendSessionJson(response, page)
+    return
+  }
+
   const snapshotMatch = url.pathname.match(/^\/api\/sessions\/([^/]+)\/snapshot$/)
   if (method === 'GET' && snapshotMatch) {
     const sessionId = decodeURIComponent(snapshotMatch[1])
     // Read state before the potentially large history request so it cannot be held up by it.
     const state = await piCommand(sessionId, { type: 'get_state' })
-    const [entries, models, commands, stats, forkMessages] = await Promise.all([
-      piCommand(sessionId, { type: 'get_entries' }),
+    const [history, models, commands, stats] = await Promise.all([
+      readActiveHistory(sessionId),
       piCommand(sessionId, { type: 'get_available_models' }),
       piCommand(sessionId, { type: 'get_commands' }),
       piCommand(sessionId, { type: 'get_session_stats' }),
-      piCommand(sessionId, { type: 'get_fork_messages' }),
     ])
     const commandList = arrayData(commands, 'commands')
-    const forkEntryIds = new Set(
-      arrayData(forkMessages, 'messages').flatMap((message) =>
-        typeof message.entryId === 'string' ? [message.entryId] : []
-      ),
-    )
-    const entryList = arrayData(entries, 'entries')
-    const leafId = objectData(entries)?.leafId
     const snapshot: SessionSnapshot = {
       state: objectData(state),
-      messages: activeSessionMessages(entryList, leafId, forkEntryIds),
-      goal: activeSessionGoal(entryList, leafId),
+      messages: history.messages,
+      goal: activeSessionGoal(history.entries, history.leafId),
       models: arrayData(models, 'models'),
       commands: commandList,
       promptTemplates: await loadPromptTemplates(commandList),
@@ -520,7 +535,13 @@ async function route(request: IncomingMessage, response: ServerResponse): Promis
     const revision = request.headers['x-livecraft-snapshot']
     await sendSessionJson(
       response,
-      typeof revision === 'string' ? await snapshotUpdate(snapshot, revision) : snapshot,
+      typeof revision === 'string'
+        ? await snapshotUpdate(
+          snapshot,
+          revision,
+          request.headers['x-livecraft-history'] === 'window',
+        )
+        : snapshot,
     )
     return
   }
@@ -619,6 +640,21 @@ async function route(request: IncomingMessage, response: ServerResponse): Promis
   }
 
   sendJson(response, 404, { error: 'Not found' })
+}
+
+async function readActiveHistory(sessionId: string) {
+  const [history, forks] = await Promise.all([
+    piCommand(sessionId, { type: 'get_entries' }),
+    piCommand(sessionId, { type: 'get_fork_messages' }),
+  ])
+  const entries = arrayData(history, 'entries')
+  const leafId = objectData(history)?.leafId
+  const forkEntryIds = new Set(
+    arrayData(forks, 'messages').flatMap(message =>
+      typeof message.entryId === 'string' ? [message.entryId] : []
+    ),
+  )
+  return { entries, leafId, messages: activeSessionMessages(entries, leafId, forkEntryIds) }
 }
 
 async function piCommand(sessionId: string, command: JsonObject): Promise<JsonObject> {

@@ -5,7 +5,7 @@ interface CopyButtonProps {
   direction?: 'input' | 'output'
   label: string
   onError?: (cause: unknown) => void
-  value: string | (() => string)
+  value: string | (() => string | Promise<string>)
 }
 
 /** Copies a conversation value and reports a short success state through its tooltip. */
@@ -23,7 +23,7 @@ export function CopyButton({ direction, label, onError, value }: CopyButtonProps
   async function copyValue(): Promise<void> {
     setBusy(true)
     try {
-      const text = typeof value === 'function' ? value() : value
+      const text = typeof value === 'function' ? await value() : value
       await navigator.clipboard.writeText(text)
       setCopied(true)
     } catch (cause) {

@@ -54,9 +54,13 @@ Use the [`src/features/` map](/src/features/README.md) to locate frontend owners
 
 `GET /api/sessions/:id/snapshot` still returns a complete `SessionSnapshot` without a request header. The browser opts into `SessionSnapshotUpdate` with `X-Livecraft-Snapshot: initial`, then echoes the opaque `revision` of its last accepted snapshot for that session. Responses are not HTTP-cacheable.
 
-The backend checks the SHA-256 digest of the requested prefix against the current branch, including fork permissions. On a match, `retainedMessages` is the prefix length and `messages` contains only the suffix. Otherwise the backend sends the full history with `retainedMessages: 0`. A separate digest covers models, commands and prompt templates: `catalog: null` reuses the previous lists. State, goal, stats and replay events are always fresh. The backend keeps no per-tab history and still requests the complete entries from Pi.
+The backend checks the SHA-256 digest of the requested prefix against the current branch, including fork permissions. On a match, `retainedMessages` is the prefix length and `messages` contains only the suffix. Otherwise `retainedMessages: 0` replaces the client's history. A separate digest covers models, commands and prompt templates: `catalog: null` reuses the previous lists. State, goal, stats and replay events are always fresh. The backend keeps no per-tab history and still requests the complete entries from Pi.
 
-`server/http-encoding.ts` streams large snapshots, transcripts and recent-session lists through gzip when the browser accepts it. Small updates and the SSE stream stay uncompressed. The browser decodes the response before `src/api.ts` reconstructs the full snapshot and the runtime applies it. A backend that ignores the header continues to work through its full response.
+With `X-Livecraft-History: window`, a replacement snapshot returns a lightweight index before `historyStart` and the most recent render batch after it. Large tool results carry previews. Without that opt-in, the existing full-message protocol is unchanged. The digest always covers the original messages, not the previews.
+
+`GET /api/sessions/:id/history?start=N&end=M` requests the half-open range `[N, M)` with the snapshot revision in `X-Livecraft-Snapshot`. `&output=full` requests one complete tool result. The backend rechecks the active branch and rejects a stale or out-of-range page with 409. Appends keep earlier pages valid.
+
+`server/http-encoding.ts` streams large snapshots, history pages, transcripts and recent-session lists through gzip when the browser accepts it. Small updates and the SSE stream stay uncompressed. The browser decodes the response before `src/api.ts` reconstructs the full snapshot and the runtime applies it. A backend that ignores the header continues to work through its full response.
 
 ## Main flows
 

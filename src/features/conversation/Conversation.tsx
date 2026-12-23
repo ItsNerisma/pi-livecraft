@@ -30,6 +30,7 @@ import { MessageCard, RequestSummary } from './MessageCard.tsx'
 import { BashActionProvider } from './CodeBlock.tsx'
 import { bashOutput } from './bash-execution.ts'
 import { UserMessageRail } from './UserMessageRail.tsx'
+import { useHistoryWindow } from './useHistoryWindow.ts'
 import { isVisibleConversationMessage } from './message-display.ts'
 import { ToolCallCard } from './ToolCallCard.tsx'
 import { userMessageAnchors, type UserMessageAnchor } from './user-message-anchors.ts'
@@ -83,6 +84,8 @@ export function Conversation(
     agentName,
     agentTurnRunning,
     messages,
+    historyStart = 0,
+    revision,
     liveMessages,
     conversationView,
     navigationRequest,
@@ -100,6 +103,8 @@ export function Conversation(
     agentName?: string
     agentTurnRunning: boolean
     messages: JsonObject[]
+    historyStart?: number
+    revision?: string
     liveMessages: LiveMessage[]
     conversationView: 'simple' | 'semi-detailed' | 'detailed'
     navigationRequest?: { id: number; target: SessionAnalysisTarget }
@@ -116,7 +121,13 @@ export function Conversation(
 ) {
   const showToolCalls = conversationView !== 'simple'
   const semiDetailed = conversationView === 'semi-detailed'
-  const allMessages = messages
+  const { messages: allMessages, start, reveal, cancel, loadOutput } = useHistoryWindow(
+    sessionId,
+    messages,
+    historyStart,
+    revision,
+    onError,
+  )
   const history = useMemo(() => indexConversationHistory(allMessages), [allMessages])
   const live = useMemo(() => reconcileLiveMessages(history, liveMessages), [history, liveMessages])
   const lastUserIndex = useMemo(
@@ -218,8 +229,8 @@ export function Conversation(
     : historyAnchors
   const [readingFrom, setReadingFrom] = useState<number>()
   const renderedHistoryStart = useMemo(
-    () => conversationWindowStart(allMessages, readingFrom),
-    [allMessages, readingFrom],
+    () => Math.max(start, conversationWindowStart(allMessages, readingFrom)),
+    [allMessages, readingFrom, start],
   )
   const renderedMessageEntries = useMemo(
     () => renderedConversationEntries(history.entries, live, renderedHistoryStart),
@@ -274,9 +285,12 @@ export function Conversation(
 
   /** Mounts only the missing range needed to reach a navigation target. */
   const navigateTo = useCallback((destination: ThreadNavigation, historyIndex?: number) => {
-    setReadingFrom(Math.min(renderedHistoryStart, historyIndex ?? renderedHistoryStart))
-    setNavigation(destination)
-  }, [renderedHistoryStart])
+    const from = Math.min(renderedHistoryStart, historyIndex ?? renderedHistoryStart)
+    reveal(from, () => {
+      setReadingFrom(from)
+      setNavigation(destination)
+    }, true)
+  }, [renderedHistoryStart, reveal])
 
   const navigateToAnalysis = useEffectEvent((target: SessionAnalysisTarget) => {
     const historyIndex = target.kind === 'tool' ? toolHistoryIndexes.get(target.id) : target.index
@@ -364,11 +378,15 @@ export function Conversation(
     if (!shouldRevealOlderHistory(renderedHistoryStart, conversation.scrollTop)) return
     if (navigationInProgressRef.current) return
     suspendAutoScroll()
-    const element = conversationContentRef.current?.querySelector<HTMLElement>(
-      '[data-message-index]',
-    )
-    if (element) prependAnchorRef.current = { element, top: element.getBoundingClientRect().top }
-    setReadingFrom(conversationHistoryStart(allMessages, renderedHistoryStart))
+    const from = conversationHistoryStart(allMessages, renderedHistoryStart)
+    reveal(from, () => {
+      // Measure just before the prepend, not before waiting for the network.
+      const element = conversationContentRef.current?.querySelector<HTMLElement>(
+        '[data-message-index]',
+      )
+      if (element) prependAnchorRef.current = { element, top: element.getBoundingClientRect().top }
+      setReadingFrom(from)
+    })
   }
 
   /** Tracks scrolling without mistaking layout-driven Markdown reflows for user input. */
@@ -394,6 +412,7 @@ export function Conversation(
         el.clientHeight,
       )
     ) return
+    cancel()
     autoScrollRef.current = true
     setReadingFrom(undefined)
     setShowScrollToBottom(false)
@@ -424,6 +443,7 @@ export function Conversation(
 
   /** Resumes automatic scrolling and returns to the bottom of the conversation. */
   function resumeAutoScroll(): void {
+    cancel()
     autoScrollRef.current = true
     setReadingFrom(undefined)
     setShowScrollToBottom(false)
@@ -519,6 +539,10 @@ export function Conversation(
                             partialResultContent={execution?.partialResult?.content}
                             repositoryRoot={repositoryRoot}
                             resultContent={result?.content}
+                            deferredOutputLength={result?.deferredOutputLength}
+                            loadOutput={result?.deferredOutputLength !== undefined
+                              ? loadOutput
+                              : undefined}
                             workingDirectory={workingDirectory}
                             resultDetails={result?.details}
                             resultError={result?.isError}

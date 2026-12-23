@@ -11,6 +11,7 @@ import type {
   PromptTemplate,
   QuotaSnapshot,
   RecentSession,
+  HistoryPage,
   SessionSnapshot,
   SessionSnapshotUpdate,
   SessionSummary,
@@ -284,7 +285,27 @@ export async function renameSession(
   })
 }
 
-export type VersionedSnapshot = SessionSnapshot & { revision?: string }
+export type VersionedSnapshot = SessionSnapshot & { revision?: string; historyStart?: number }
+
+export async function getHistoryPage(
+  sessionId: string,
+  revision: string,
+  start: number,
+  end: number,
+  fullOutput: boolean,
+  signal: AbortSignal,
+): Promise<HistoryPage> {
+  const query = new URLSearchParams({ start: String(start), end: String(end) })
+  if (fullOutput) query.set('output', 'full')
+  const page = await request<HistoryPage>(
+    `/api/sessions/${encodeURIComponent(sessionId)}/history?${query}`,
+    { signal, headers: { 'X-Livecraft-Snapshot': revision } },
+  )
+  if (page.start !== start || page.messages.length !== end - start) {
+    throw new Error('Unexpected session history range.')
+  }
+  return page
+}
 
 /** Reuse only the prefix validated by the backend for this exact request. */
 export async function getSnapshot(
@@ -294,7 +315,13 @@ export async function getSnapshot(
 ): Promise<VersionedSnapshot> {
   const update = await request<SessionSnapshot | SessionSnapshotUpdate>(
     `/api/sessions/${encodeURIComponent(sessionId)}/snapshot`,
-    { signal, headers: { 'X-Livecraft-Snapshot': previous?.revision ?? 'initial' } },
+    {
+      signal,
+      headers: {
+        'X-Livecraft-Snapshot': previous?.revision ?? 'initial',
+        'X-Livecraft-History': 'window',
+      },
+    },
   )
   // A backend predating incremental reads returns a normal full snapshot.
   if (!('revision' in update)) return { ...update, goal: update.goal ?? null }
@@ -306,6 +333,7 @@ export async function getSnapshot(
     )
       throw new Error('Snapshot update does not match the selected history.')
     if (retainedMessages) {
+      snapshot.historyStart = previous.historyStart
       snapshot.messages = snapshot.messages.length
         ? previous.messages.concat(snapshot.messages)
         : previous.messages

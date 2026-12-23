@@ -5,6 +5,7 @@ export interface ToolCall {
   id: string
   name: string
   args: unknown
+  inputLength?: number
 }
 
 export interface ToolResult {
@@ -13,6 +14,7 @@ export interface ToolResult {
   content: unknown
   isError: boolean
   details?: unknown
+  deferredOutputLength?: number
 }
 
 export interface ToolExecutionUpdate {
@@ -206,6 +208,9 @@ export function toolResultInMessage(message: JsonObject): ToolResult | null {
     content: message.content,
     isError: message.isError === true,
     details: message.details,
+    ...(typeof message.deferredOutputLength === 'number'
+      ? { deferredOutputLength: message.deferredOutputLength }
+      : {}),
   }
 }
 
@@ -213,24 +218,19 @@ export function isToolCallPending(result: ToolResult | undefined): boolean {
   return result === undefined
 }
 
-/** Flattens arbitrary tool output into a single string, handling nested content arrays. */
-export function toolContentText(content: unknown): string {
-  if (typeof content === 'string') return content
-  if (isObject(content) && 'content' in content) return toolContentText(content.content)
-  if (!Array.isArray(content)) return ''
-  return content
-    .flatMap((part) =>
-      isObject(part) && part.type === 'text' && typeof part.text === 'string' ? [part.text] : []
-    )
-    .join('\n')
-}
+export { toolContentText } from '../../../shared/tool-content.ts'
 
 function toolCallFromValue(value: unknown): ToolCall | null {
   if (
     !isObject(value) || value.type !== 'toolCall' || typeof value.id !== 'string'
     || typeof value.name !== 'string'
   ) return null
-  return { id: value.id, name: value.name, args: value.arguments }
+  return {
+    id: value.id,
+    name: value.name,
+    args: value.arguments,
+    ...(typeof value.inputLength === 'number' ? { inputLength: value.inputLength } : {}),
+  }
 }
 
 function toolCallFromPartial(value: unknown, contentIndex: number): ToolCall | null {

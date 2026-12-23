@@ -73,7 +73,7 @@ export function useConversationRuntime(
   onError: (cause: unknown) => void,
   replayEvent: (sessionId: string, event: JsonObject, sequence?: number) => void,
 ) {
-  const [snapshot, setSnapshot] = useState<SessionSnapshot>(emptySnapshot)
+  const [snapshot, setSnapshot] = useState<VersionedSnapshot>(emptySnapshot)
   const [snapshotSessionId, setSnapshotSessionId] = useState('')
   const [pendingPrompts, setPendingPrompts] = useState<PendingPrompt[]>([])
   const [activity, setActivity] = useState<Activity | null>(null)

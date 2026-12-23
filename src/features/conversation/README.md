@@ -46,7 +46,11 @@ Conversation views are simplified (messages only), semi-detailed (tool headers o
 
 ## History rendering
 
-While following live output, the thread keeps only a recent batch of history mounted as new messages arrive. Scrolling up or jumping to a target pins the reader's range until following resumes. Scrolling near the top prepends one bounded batch without moving the messages already in view. A jump mounts the range from its target forward; the rail and session analysis still cover the full history.
+The first live snapshot and the mounted thread use the same boundary (`shared/history-window.ts`): 50 recent messages, extended to a nearby user turn when possible. Older slots carry the metadata for the user rail, session analysis, usage, plans and navigation. These slots must not be rendered as complete messages. Read-only transcripts still use their full messages.
+
+`useHistoryWindow` fills missing slots before a prepend or jump. Scrolling near the top fetches one batch and anchors the viewport immediately before mounting it. A jump loads the missing range from its target forward. Returning to the bottom cancels a pending prepend. Loaded pages survive incremental appends because the first message retains its identity; a replacement branch or a session switch invalidates them.
+
+Large tool results (over 4096 serialized characters, except `update_plan`) arrive as plain text previews with the original output length. Expanding or copying the result fetches the complete message including details; a failed fetch leaves the preview available for retry. The full response is reused for that thread.
 
 ## Read-only follow view
 

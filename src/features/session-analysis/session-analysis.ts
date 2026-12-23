@@ -151,8 +151,9 @@ export function analyzeSession(
           name: call.name,
           requestMessageIndex: currentRequest.messageIndex,
           turnMessageIndex: messageIndex,
-          inputLength: toolDataLength(call.args),
-          outputLength: result ? toolContentText(result.content).length : 0,
+          inputLength: call.inputLength ?? toolDataLength(call.args),
+          outputLength: result?.deferredOutputLength
+            ?? (result ? toolContentText(result.content).length : 0),
           isError: result?.isError === true,
           pending: result === undefined,
           durationMs: telemetry.toolDurations?.get(call.id),

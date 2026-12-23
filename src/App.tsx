@@ -1603,6 +1603,8 @@ function App() {
                     key={selectedSession.id}
                     stream={stream}
                     messages={snapshot.messages}
+                    historyStart={snapshot.historyStart}
+                    revision={snapshot.revision}
                     navigationRequest={conversationNavigation}
                     onError={handleConversationError}
                     onFork={pendingBash ? undefined : handleForkConversation}

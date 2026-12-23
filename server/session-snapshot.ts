@@ -6,12 +6,14 @@ import {
 } from '../shared/assistant-message-stream.ts'
 import type {
   ConversationMessage,
+  HistoryPage,
   JsonObject,
   SessionGoal,
   SessionSnapshot,
   SessionSnapshotUpdate,
 } from '../shared/types.ts'
 import { isObject } from '../shared/is-object.ts'
+import { initialHistory, previewToolResult } from './history-window.ts'
 
 export interface SequencedPiEvent {
   data: JsonObject
@@ -87,13 +89,7 @@ export class LiveSessionEvents {
  * Validate the prefix against the current branch, without retaining a history per browser.
  * Include every visible field (not just entry IDs): fork permissions can change independently.
  */
-export async function snapshotUpdate(
-  snapshot: SessionSnapshot,
-  revision: string,
-): Promise<SessionSnapshotUpdate> {
-  const { messages, models, commands, promptTemplates, state, stats, liveEvents, goal } = snapshot
-  const catalog = { models, commands, promptTemplates }
-  const catalogHash = createHash('sha256').update(JSON.stringify(catalog)).digest('hex')
+async function historyRevision(messages: ConversationMessage[], revision: string) {
   const previous = /^(\d{1,10}):([a-f0-9]{64}):([a-f0-9]{64})$/.exec(revision)
   const count = Number(previous?.[1] ?? 0)
   const history = createHash('sha256')
@@ -109,16 +105,51 @@ export async function snapshotUpdate(
     history.update(JSON.stringify(messages[i])).update('\n')
     if (i + 1 === count && history.copy().digest('hex') === previous?.[2]) retainedMessages = count
   }
+  return { retainedMessages, digest: history.digest('hex'), previousCatalog: previous?.[3] }
+}
+
+/** Validate the full unprojected branch, even for the fields omitted from a preview. */
+export async function snapshotUpdate(
+  snapshot: SessionSnapshot,
+  revision: string,
+  windowed = false,
+): Promise<SessionSnapshotUpdate> {
+  const { messages, models, commands, promptTemplates, state, stats, liveEvents, goal } = snapshot
+  const catalog = { models, commands, promptTemplates }
+  const catalogHash = createHash('sha256').update(JSON.stringify(catalog)).digest('hex')
+  const { retainedMessages, digest, previousCatalog } = await historyRevision(messages, revision)
+  const initial = windowed && !retainedMessages ? initialHistory(messages) : undefined
+  const suffix = retainedMessages ? messages.slice(retainedMessages) : messages
   return {
     state,
     stats,
     liveEvents,
     goal,
-    revision: `${messages.length}:${history.digest('hex')}:${catalogHash}`,
+    revision: `${messages.length}:${digest}:${catalogHash}`,
     retainedMessages,
-    messages: retainedMessages ? messages.slice(retainedMessages) : messages,
-    catalog: catalogHash === previous?.[3] ? null : catalog,
+    ...(initial ? { historyStart: initial.start } : {}),
+    messages: initial?.messages ?? (windowed ? suffix.map(previewToolResult) : suffix),
+    catalog: catalogHash === previousCatalog ? null : catalog,
   }
+}
+
+/** Appends are harmless, but a page from a different branch must never enter the thread. */
+export async function historyPage(
+  messages: ConversationMessage[],
+  revision: string,
+  start: number,
+  end: number,
+  fullOutput: boolean,
+): Promise<HistoryPage | null> {
+  if (
+    !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end <= start
+    || end > messages.length
+    || (fullOutput && (end !== start + 1 || messages[start].role !== 'toolResult'))
+  ) return null
+  const { retainedMessages } = await historyRevision(messages, revision)
+  if (end > retainedMessages) return null
+  const page = messages.slice(start, end)
+  return { start, messages: fullOutput ? page : page.map(previewToolResult) }
 }
 
 /** Walks the active branch from its leaf back to the root, in transcript order. */
