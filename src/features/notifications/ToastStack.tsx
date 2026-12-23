@@ -4,6 +4,7 @@ export interface Toast {
   message: string
   sessionId: string | null
   dismissing?: boolean
+  action?: { label: string; run: () => void }
 }
 
 /** Displays temporary notifications above the input area. */
@@ -36,6 +37,16 @@ function ToastItem({ onDismiss, toast }: { onDismiss: (id: string) => void; toas
         : 'status'}
     >
       <span className='toast-message'>{toast.message}</span>
+      {toast.action && (
+        <button
+          className='toast-action'
+          disabled={toast.dismissing}
+          onClick={toast.action.run}
+          type='button'
+        >
+          {toast.action.label}
+        </button>
+      )}
       <button
         aria-label='Dismiss notification'
         className='toast-dismiss'

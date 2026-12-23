@@ -1,14 +1,13 @@
 import { timingSafeEqual } from 'node:crypto'
-import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { IncomingMessage } from 'node:http'
 import { createServer } from 'node:https'
 import { isIPv4 } from 'node:net'
 import type { Duplex } from 'node:stream'
-import { gzipSync } from 'node:zlib'
 import type { Plugin } from 'vite'
-import { acceptsGzip } from '../http-encoding.ts'
+import { mobileAssets } from './mobile-assets.ts'
 import { type MobileDevSetup, printMobileUrl } from './mobile-setup.ts'
 
-/** Apply the same boundary to HTTP (including SSE) and the HMR WebSocket handshake. */
+/** Authenticate both static resources and API requests, including SSE. */
 export function mobileAccess(
   setup: MobileDevSetup,
   port: number,
@@ -39,32 +38,7 @@ export function mobileAccess(
   return 200
 }
 
-/** Vite sends transformed modules in one end() call, with an inline source map for desktop debugging. */
-export function optimizeMobileModules(req: IncomingMessage, res: ServerResponse): void {
-  if (req.method !== 'GET' || req.url?.startsWith('/api/')) return
-  const end = res.end
-  res.end = (...args: unknown[]) => {
-    const body = args[0]
-    if (
-      typeof body === 'string' && !res.headersSent && res.statusCode === 200
-      && res.getHeader('Content-Type') === 'text/javascript' && !res.hasHeader('Content-Encoding')
-    ) {
-      const marker = body.lastIndexOf('\n//# sourceMappingURL=data:application/json;base64,')
-      const source = marker >= 0 && !body.includes('\n', marker + 1) ? body.slice(0, marker) : body
-      res.appendHeader('Vary', 'Accept-Encoding')
-      if (source.length >= 1024 && acceptsGzip(req)) {
-        args[0] = gzipSync(source, { level: 1 })
-        res.setHeader('Content-Encoding', 'gzip')
-      } else {
-        args[0] = source
-      }
-      res.removeHeader('Content-Length')
-    }
-    return Reflect.apply(end, res, args)
-  }
-}
-
-/** Share Vite's handlers, not its listener. Local development never needs LAN credentials. */
+/** Share only Vite's API proxy. HMR and dev modules stay on loopback. */
 export function mobileGateway(setup: MobileDevSetup): Plugin {
   const gateway = createServer({ cert: setup.cert, key: setup.key })
   const sockets = new Set<Duplex>()
@@ -74,27 +48,22 @@ export function mobileGateway(setup: MobileDevSetup): Plugin {
   })
   return {
     name: 'livecraft-mobile',
-    configureServer({ httpServer }) {
+    configureServer(server) {
+      const { httpServer } = server
       if (!httpServer) return
       httpServer.once('listening', () => {
         const address = httpServer.address()
         if (!address || typeof address === 'string') return
         const { port } = address
+        const serve = mobileAssets(server)
         gateway.on('request', (req, res) => {
           const status = mobileAccess(setup, port, req)
           if (status === 200) {
-            optimizeMobileModules(req, res)
-            return httpServer.emit('request', req, res)
+            if (req.url?.startsWith('/api/')) return httpServer.emit('request', req, res)
+            return void serve(req, res)
           }
           if (status === 401) res.setHeader('WWW-Authenticate', 'Basic realm="Livecraft"')
           res.writeHead(status).end()
-        })
-        gateway.on('upgrade', (req, socket, head) => {
-          if (
-            mobileAccess(setup, port, req) !== 200 || !httpServer.emit('upgrade', req, socket, head)
-          ) {
-            socket.destroy()
-          }
         })
         gateway.on('error', (error) => console.warn(`Mobile HTTPS unavailable: ${error.message}`))
         gateway.listen(port, setup.address, () => printMobileUrl(setup, port))

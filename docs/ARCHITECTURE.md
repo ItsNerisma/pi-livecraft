@@ -14,7 +14,9 @@ server/backend.ts ─── JSON Lines over local TCP ──▶ server/manager.t
 
 ## Development access
 
-`vite.config.ts` keeps Vite on loopback. With a configured mkcert authority and one selected private IPv4 address, `server/dev/mobile-setup.ts` prepares HTTPS credentials outside the checkout. `server/dev/mobile-gateway.ts` binds a second HTTPS listener only on that address. It checks the source subnet, host, origin and HTTP Basic credentials before passing requests or HMR upgrades to Vite. Its `/api` proxy includes SSE. Never bind Vite directly to the LAN. The backend, manager, production build and `npm start` remain local. See [phone setup](/README.md#use-your-phone-on-the-same-wi-fi).
+`vite.config.ts` keeps Vite on loopback. With a configured mkcert authority and one selected private IPv4 address, `server/dev/mobile-setup.ts` prepares HTTPS credentials outside the checkout. `server/dev/mobile-gateway.ts` binds a second HTTPS listener only on that address. It checks the source subnet, host, origin and HTTP Basic credentials before forwarding `/api/` requests (including SSE) to Vite's proxy. HMR and dev modules stay on loopback. Never bind Vite directly to the LAN. The backend, manager and `npm start` remain local. See [phone setup](/README.md#use-your-phone-on-the-same-wi-fi).
+
+`server/dev/mobile-assets.ts` serves an in-memory build made by `mobile-build.ts` in a production-mode worker. Frontend edits invalidate the build; the next navigation or worker update check publishes a complete replacement, retaining the previous build's hashed assets for in-flight loads. Only this build links the authenticated manifest. Its service worker caches only the emitted `/assets/` paths, never HTML or API data. Navigation always goes through authentication. A waiting worker can take over when old windows close or when a user accepts the update; only the approving window reloads.
 
 ## Frontend
 
@@ -30,7 +32,7 @@ server/backend.ts ─── JSON Lines over local TCP ──▶ server/manager.t
 
 Use the [`src/features/` map](/src/features/README.md) to locate frontend ownership. Features with non-obvious contracts add a short README beside their code rather than expanding this system overview.
 
-`src/api.ts` is the frontend's only HTTP and SSE boundary. It owns request encoding, error conversion, manager-event parsing and validation, and the `EventSource` subscription while leaving native reconnection intact. A component does not communicate directly with the manager or a Pi process.
+`src/api.ts` is the frontend's only HTTP and SSE boundary. It owns request encoding, error conversion, manager-event parsing and validation, and the `EventSource` subscription. Native retry handles transient errors; a terminal `CLOSED` stream gets a new subscription. On mobile, foregrounding the app or coming back online replaces even a seemingly open stream. The initial manager event then resynchronizes the session list and selected snapshot. A component does not communicate directly with the manager or a Pi process.
 
 `src/App.css` orders the stylesheets. Global and responsive rules live in `src/styles/`; feature-specific rules are colocated with their feature.
 

@@ -3,8 +3,11 @@ import { IncomingMessage, ServerResponse } from 'node:http'
 import { Socket } from 'node:net'
 import type { NetworkInterfaceInfo } from 'node:os'
 import test from 'node:test'
+import { runInNewContext } from 'node:vm'
 import { gunzipSync } from 'node:zlib'
-import { mobileAccess, optimizeMobileModules } from '../server/dev/mobile-gateway.ts'
+import { createServer } from 'vite'
+import { mobileAssets } from '../server/dev/mobile-assets.ts'
+import { mobileAccess } from '../server/dev/mobile-gateway.ts'
 import { selectLanAddress } from '../server/dev/mobile-setup.ts'
 
 const address = '192.168.10.8'
@@ -83,40 +86,66 @@ test('requests must stay on the selected subnet, host and origin', () => {
   assert.equal(mobileAccess(setup, port, req), 403)
 })
 
-test('LAN modules omit the final inline source map and negotiate gzip', (t) => {
-  const source = `export const message = '${'é'.repeat(1200)}'`
-  const body = `${source}\n//# sourceMappingURL=data:application/json;base64,e30=`
-  for (const gzip of [true, false]) {
-    const req = request()
-    req.url = '/src/main.tsx'
-    req.headers['accept-encoding'] = gzip ? 'br, gzip, deflate' : 'gzip;q=0'
-    const res = new ServerResponse(req)
-    res.setHeader('Content-Type', 'text/javascript')
-    res.setHeader('Content-Length', Buffer.byteLength(body))
-    res.setHeader('Vary', 'Origin')
-    const end = t.mock.method(res, 'end', () => res)
-    optimizeMobileModules(req, res)
-    res.end(body)
-    const [sent] = end.mock.calls[0].arguments
-    assert.equal(gzip ? gunzipSync(sent).toString() : sent, source)
-    assert.equal(res.getHeader('Content-Encoding'), gzip ? 'gzip' : undefined)
-    assert.deepEqual(res.getHeader('Vary'), ['Origin', 'Accept-Encoding'])
-    assert.equal(res.hasHeader('Content-Length'), false)
-  }
-})
-
-test('mobile module optimization leaves API responses and live event streams untouched', () => {
-  for (const url of ['/api/events', '/api/sessions/demo/snapshot']) {
+test('the mobile build serves compressed production assets, never Vite modules or API data', async t => {
+  const server = await createServer({
+    configFile: false,
+    server: { middlewareMode: true, hmr: false, watch: null },
+    optimizeDeps: { noDiscovery: true },
+  })
+  t.after(() => server.close())
+  const serve = mobileAssets(server)
+  async function get(url: string, encoding = 'gzip;q=0') {
     const req = request()
     req.url = url
+    req.headers['accept-encoding'] = encoding
     const res = new ServerResponse(req)
-    const end = res.end
-    optimizeMobileModules(req, res)
-    assert.equal(res.end, end)
+    const end = t.mock.method(res, 'end', () => res)
+    await serve(req, res)
+    const [body] = end.mock.calls[0].arguments
+    return { res, body: Buffer.from(body ?? '') }
+  }
+  const page = await get('/')
+  assert.equal(page.res.statusCode, 200)
+  const html = page.body.toString()
+  assert.doesNotMatch(html, /@vite|@react-refresh|jsx-dev-runtime|\/src\//)
+  const entry = html.match(/src="(\/assets\/[^" ]+\.js)"/)?.[1]
+  assert.ok(entry)
+  const script = await get(entry, 'gzip')
+  assert.equal(script.res.getHeader('Content-Encoding'), 'gzip')
+  assert.match(String(script.res.getHeader('Cache-Control')), /private.*immutable/)
+  assert.deepEqual(gunzipSync(script.body), (await get(entry)).body)
+  assert.match(html, /rel="manifest"[^>]+crossorigin="use-credentials"/)
+  const manifest = JSON.parse((await get('/manifest.webmanifest')).body.toString())
+  assert.equal(manifest.display, 'standalone')
+  assert.equal(manifest.start_url, '/')
+  for (const size of [192, 512]) {
+    const icon = manifest.icons.find((item: { sizes: string }) => item.sizes === `${size}x${size}`)
+    const { body } = await get(icon.src)
+    assert.equal(body.readUInt32BE(16), size)
+    assert.equal(body.readUInt32BE(20), size)
+  }
+  const handlers = new Map<string, (event: unknown) => void>()
+  const worker = {
+    location: { origin },
+    addEventListener: (name: string, handler: (event: unknown) => void) =>
+      handlers.set(name, handler),
+    livecraftEntry: [] as string[],
+  }
+  runInNewContext((await get('/sw.js')).body.toString(), { self: worker, URL })
+  assert.ok(worker.livecraftEntry.includes(entry))
+  assert.ok(worker.livecraftEntry.every(path => path.startsWith('/assets/')))
+  for (const url of ['/', '/api/events', '/api/sessions', `${entry}?private`, '/assets/other.js']) {
+    handlers.get('fetch')!({
+      request: { url: origin + url, method: 'GET' },
+      respondWith: assert.fail,
+    })
+  }
+  for (const path of ['/@vite/client', '/src/main.tsx', '/api/events', '/assets/../index.html']) {
+    assert.equal((await get(path)).res.statusCode, 404)
   }
 })
 
-test('mutations and HMR require both credentials and the exact HTTPS origin', () => {
+test('mutations and upgrade attempts require credentials and the exact HTTPS origin', () => {
   const upgrade = request()
   upgrade.headers.upgrade = 'websocket'
   for (const req of [request('POST'), request('PUT'), upgrade]) {

@@ -49,18 +49,49 @@ export function parseManagerEvent(data: string): ManagerEvent | null {
   }
 }
 
-/** Subscribes to validated manager events while preserving EventSource reconnection. */
+/** Each fresh SSE stream starts with manager status, which triggers session reconciliation. */
 export function subscribeManagerEvents(
   onEvent: (event: ManagerEvent) => void,
-  onError: () => void,
-): () => void {
-  const source = new EventSource('/api/events')
-  source.onmessage = ({ data }) => {
-    const event = parseManagerEvent(data)
-    if (event) onEvent(event)
+  onGap: (reason: 'error' | 'resume') => void,
+): { resume: () => void; close: () => void } {
+  let source: EventSource | undefined
+  let retry: ReturnType<typeof setTimeout> | undefined
+  let interrupted = false
+
+  function connect() {
+    clearTimeout(retry)
+    source?.close()
+    const next = new EventSource('/api/events')
+    source = next
+    next.onmessage = ({ data }) => {
+      if (next !== source) return
+      const event = parseManagerEvent(data)
+      if (!event) return
+      interrupted = false
+      onEvent(event)
+    }
+    next.onerror = () => {
+      if (next !== source) return
+      if (!interrupted) onGap('error')
+      interrupted = true
+      // Native retry handles CONNECTING. An HTTP error from the proxy can stop it for good.
+      if (next.readyState === EventSource.CLOSED) retry = setTimeout(connect, 3000)
+    }
   }
-  source.onerror = onError
-  return () => source.close()
+
+  connect()
+  return {
+    resume() {
+      if (!source) return
+      onGap('resume')
+      connect()
+    },
+    close() {
+      clearTimeout(retry)
+      source?.close()
+      source = undefined
+    },
+  }
 }
 
 export async function listSessions(): Promise<SessionSummary[]> {

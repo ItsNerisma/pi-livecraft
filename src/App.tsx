@@ -61,6 +61,7 @@ import {
   setTabAttention,
   tabUnwatched,
 } from './features/notifications/tab-attention.ts'
+import { watchMobileUpdates } from './features/notifications/mobile-update.ts'
 import { ToastStack, type Toast } from './features/notifications/ToastStack.tsx'
 import { sessionActivity, type PiConnection } from './features/conversation/activity.ts'
 import { PromptQueue } from './features/composer/PromptQueue.tsx'
@@ -284,6 +285,18 @@ function App() {
   const pendingManagerUnavailableToastsRef = useRef(new Map<string, number>())
 
   // Notifications
+  useEffect(() =>
+    watchMobileUpdates(apply => {
+      const update: Toast = {
+        id: crypto.randomUUID(),
+        kind: 'notice',
+        sessionId: null,
+        message: 'Livecraft update available',
+        action: { label: 'Reload', run: apply },
+      }
+      setToasts(current => [...current.filter(toast => !toast.action), update])
+    }), [])
+
   /** Marks a toast as dismissing, then removes it after the exit animation. */
   const startDismissal = useCallback((id: string) => {
     if (dismissingRef.current.has(id)) return
@@ -903,8 +916,8 @@ function App() {
   )
   replayPiEventRef.current = handleManagerPiEvent
 
-  useEffect(() =>
-    subscribeManagerEvents((managerEvent) => {
+  useEffect(() => {
+    const events = subscribeManagerEvents((managerEvent) => {
       if (
         managerEvent.event === 'manager_connected' || managerEvent.event === 'manager_disconnected'
       ) {
@@ -927,12 +940,26 @@ function App() {
           managerEvent.data,
           managerEvent.sequence,
         )
-    }, () => {
+    }, reason => {
       resetEventSequence()
       setPiConnection('connecting')
       clearActivity()
-      showToast('error', 'Connection to backend lost; retrying.')
-    }), [
+      if (reason === 'error') showToast('error', 'Connection to backend lost; retrying.')
+    })
+    // Android may leave a half-open stream marked OPEN after sleeping or changing networks.
+    const resume = () => {
+      if (!document.hidden) events.resume()
+    }
+    if (document.querySelector('link[rel="manifest"]')) {
+      document.addEventListener('visibilitychange', resume)
+      window.addEventListener('online', resume)
+    }
+    return () => {
+      document.removeEventListener('visibilitychange', resume)
+      window.removeEventListener('online', resume)
+      events.close()
+    }
+  }, [
     clearActivity,
     clearManagerUnavailableToasts,
     handleManagerPiEvent,

@@ -94,6 +94,14 @@ With a configured mkcert authority, development HTTPS starts automatically on a 
 
 The development certificate is reused until renewal or an address change. Browser preferences and unsent drafts are separate for each browser, address, port and protocol. Changing from HTTP to HTTPS does not move them. Pi sessions stay on the computer.
 
+#### Install on Android
+
+Open the mobile HTTPS URL in Chrome, sign in, then choose **⋮ → Add to Home screen → Install**. Launch **Livecraft** from its icon. If Chrome only offers a shortcut, check that the certificate is trusted and the manifest and icons load after sign-in. Keep the same Wi-Fi address and port: the installed app points to that URL.
+
+The phone gets a compiled interface, not the desktop hot-reload client. While the app is visible it checks for updates about once a minute and when you return. Choose **Reload** to apply an update to this window, or dismiss the notice and keep working. Desktop edits still appear immediately on the PC.
+
+Only versioned interface files go into the service worker cache. Opening the app, loading conversations and sending prompts still require the computer. After sleep or a network change the app reconnects and reads the selected session again. Android can still discard the page under memory pressure; the Pi session keeps running on the computer.
+
 ## What is already in the box
 
 > Everything was designed to be easily navigable, extensible, and craftable by an AI agent, so you can try ideas quickly, just like with Pi!

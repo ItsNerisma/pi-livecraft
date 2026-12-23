@@ -439,6 +439,8 @@ export function useConversationRuntime(
   }, [refreshSnapshot, selectedId])
 
   const resetEventSequence = useCallback((): void => {
+    // Do not queue the reconnect snapshot behind a read stranded on the old connection.
+    snapshotRefreshRef.current?.controller.abort()
     appliedPiEventSequenceRef.current = 0
   }, [])
 
