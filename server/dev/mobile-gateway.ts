@@ -12,7 +12,7 @@ export function mobileAccess(
   setup: MobileDevSetup,
   port: number,
   request: IncomingMessage,
-): 200 | 401 | 403 {
+): { status: 200 | 401 } | { status: 403; reason: string } {
   const remote = request.socket.remoteAddress
   const host = `${setup.address}:${port}`
   const { authorization, origin } = request.headers
@@ -23,19 +23,41 @@ export function mobileAccess(
     || !remote.split('.').every((octet, index) =>
       ((Number(octet) ^ local[index]) & mask[index]) === 0
     )
-    || request.headers.host !== host || request.headers['sec-fetch-site'] === 'cross-site'
-    || (origin !== undefined || request.headers.upgrade
-        || !['GET', 'HEAD'].includes(request.method ?? ''))
-      && origin !== `https://${host}`
-  ) return 403
+  ) return { status: 403, reason: 'Connect to the same Wi-Fi subnet as the computer.' }
+  if (request.headers.host !== host) {
+    return { status: 403, reason: 'Open the current mobile URL printed by Livecraft.' }
+  }
+  if (
+    (origin !== undefined || request.headers.upgrade
+      || !['GET', 'HEAD'].includes(request.method ?? ''))
+    && origin !== `https://${host}`
+  )
+    return {
+      status: 403,
+      reason: 'Unexpected request origin. Open the mobile URL directly in Chrome.',
+    }
+
+  // A launch from Android can be an external navigation. Allow only the authenticated start
+  // document, never a frame, subresource, API request, upgrade or cross-origin form submission.
+  const startDocument = request.method === 'GET' && request.url === '/' && !request.headers.upgrade
+    && request.headers['sec-fetch-mode'] === 'navigate'
+    && request.headers['sec-fetch-dest'] === 'document'
+  if (request.headers['sec-fetch-site'] === 'cross-site' && !startDocument) {
+    return {
+      status: 403,
+      reason: 'External request blocked. Open the mobile URL directly in Chrome.',
+    }
+  }
 
   const expected = Buffer.from(
     `Basic ${Buffer.from(`livecraft:${setup.password}`).toString('base64')}`,
   )
   const supplied = Buffer.from(authorization ?? '')
-  if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) return 401
+  if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
+    return { status: 401 }
+  }
   delete request.headers.authorization
-  return 200
+  return { status: 200 }
 }
 
 /** Share only Vite's API proxy. HMR and dev modules stay on loopback. */
@@ -57,13 +79,17 @@ export function mobileGateway(setup: MobileDevSetup): Plugin {
         const { port } = address
         const serve = mobileAssets(server)
         gateway.on('request', (req, res) => {
-          const status = mobileAccess(setup, port, req)
-          if (status === 200) {
+          const access = mobileAccess(setup, port, req)
+          if (access.status === 200) {
             if (req.url?.startsWith('/api/')) return httpServer.emit('request', req, res)
             return void serve(req, res)
           }
-          if (status === 401) res.setHeader('WWW-Authenticate', 'Basic realm="Livecraft"')
-          res.writeHead(status).end()
+          res.setHeader('Cache-Control', 'no-store')
+          if (access.status === 403) {
+            res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' })
+            return res.end(`Livecraft 403 — ${access.reason}`)
+          }
+          res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="Livecraft"' }).end()
         })
         gateway.on('error', (error) => console.warn(`Mobile HTTPS unavailable: ${error.message}`))
         gateway.listen(port, setup.address, () => printMobileUrl(setup, port))

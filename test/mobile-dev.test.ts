@@ -65,25 +65,57 @@ test('the LAN gateway challenges unauthenticated traffic and strips accepted cre
   for (const path of ['/', '/@vite/client', '/api/events']) {
     const req = request()
     req.url = path
-    assert.equal(mobileAccess(setup, port, req), 200)
+    assert.equal(mobileAccess(setup, port, req).status, 200)
     assert.equal(req.headers.authorization, undefined)
-    assert.equal(mobileAccess(setup, port, req), 401)
+    assert.equal(mobileAccess(setup, port, req).status, 401)
     req.headers.authorization = 'Basic incorrect'
-    assert.equal(mobileAccess(setup, port, req), 401)
+    assert.equal(mobileAccess(setup, port, req).status, 401)
   }
 })
 
 test('requests must stay on the selected subnet, host and origin', () => {
-  assert.equal(mobileAccess(setup, port, request('GET', '192.168.11.12')), 403)
+  assert.equal(mobileAccess(setup, port, request('GET', '192.168.11.12')).status, 403)
   const req = request()
   req.headers.host = 'localhost:5173'
-  assert.equal(mobileAccess(setup, port, req), 403)
+  assert.equal(mobileAccess(setup, port, req).status, 403)
   req.headers.host = host
   req.headers.origin = 'null'
-  assert.equal(mobileAccess(setup, port, req), 403)
+  assert.equal(mobileAccess(setup, port, req).status, 403)
   delete req.headers.origin
   req.headers['sec-fetch-site'] = 'cross-site'
-  assert.equal(mobileAccess(setup, port, req), 403)
+  assert.equal(mobileAccess(setup, port, req).status, 403)
+})
+
+test('external Android launches can open only the authenticated top-level start document', () => {
+  function launch(url = '/') {
+    const req = request()
+    req.url = url
+    req.headers['sec-fetch-site'] = 'cross-site'
+    req.headers['sec-fetch-mode'] = 'navigate'
+    req.headers['sec-fetch-dest'] = 'document'
+    return req
+  }
+  const start = launch()
+  assert.equal(mobileAccess(setup, port, start).status, 200)
+  assert.equal(start.headers.authorization, undefined)
+  assert.equal(mobileAccess(setup, port, start).status, 401)
+  for (const path of ['/api/events', '/api/sessions', '/sw.js', '/?action=send']) {
+    assert.equal(mobileAccess(setup, port, launch(path)).status, 403)
+  }
+  const frame = launch()
+  frame.headers['sec-fetch-dest'] = 'iframe'
+  const fetch = launch()
+  fetch.headers['sec-fetch-mode'] = 'cors'
+  const foreign = launch()
+  foreign.headers.origin = 'https://other.invalid'
+  const mutation = launch()
+  mutation.method = 'POST'
+  mutation.headers.origin = origin
+  for (const req of [frame, fetch, foreign, mutation]) {
+    const denied = mobileAccess(setup, port, req)
+    assert.equal(denied.status, 403)
+    assert.ok(denied.reason && !denied.reason.includes(setup.password))
+  }
 })
 
 test('the mobile build serves compressed production assets, never Vite modules or API data', async t => {
@@ -149,11 +181,11 @@ test('mutations and upgrade attempts require credentials and the exact HTTPS ori
   const upgrade = request()
   upgrade.headers.upgrade = 'websocket'
   for (const req of [request('POST'), request('PUT'), upgrade]) {
-    assert.equal(mobileAccess(setup, port, req), 403)
+    assert.equal(mobileAccess(setup, port, req).status, 403)
     req.headers.origin = `http://${host}`
-    assert.equal(mobileAccess(setup, port, req), 403)
+    assert.equal(mobileAccess(setup, port, req).status, 403)
     req.headers.origin = origin
-    assert.equal(mobileAccess(setup, port, req), 200)
-    assert.equal(mobileAccess(setup, port, req), 401)
+    assert.equal(mobileAccess(setup, port, req).status, 200)
+    assert.equal(mobileAccess(setup, port, req).status, 401)
   }
 })
