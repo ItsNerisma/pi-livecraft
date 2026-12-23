@@ -207,7 +207,7 @@ async function route(request: IncomingMessage, response: ServerResponse): Promis
   }
 
   if (method === 'GET' && url.pathname === '/api/sessions/recent') {
-    sendJson(response, 200, await listRecentPiSessions())
+    await sendSessionJson(response, await listRecentPiSessions())
     return
   }
 

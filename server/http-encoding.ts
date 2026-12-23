@@ -1,7 +1,12 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { pipeline } from 'node:stream/promises'
 import { createGzip } from 'node:zlib'
-import type { SessionSnapshot, SessionSnapshotUpdate, SessionTranscript } from '../shared/types.ts'
+import type {
+  RecentSession,
+  SessionSnapshot,
+  SessionSnapshotUpdate,
+  SessionTranscript,
+} from '../shared/types.ts'
 
 /** Only opt in when the browser explicitly accepts gzip. */
 export function acceptsGzip(request: IncomingMessage): boolean {
@@ -13,7 +18,7 @@ export function acceptsGzip(request: IncomingMessage): boolean {
 /** Stream large histories without buffering a second copy, and stop if the user switches sessions. */
 export async function sendSessionJson(
   response: ServerResponse,
-  value: SessionSnapshot | SessionSnapshotUpdate | SessionTranscript,
+  value: SessionSnapshot | SessionSnapshotUpdate | SessionTranscript | RecentSession[],
 ): Promise<void> {
   if (response.destroyed) return
   const json = JSON.stringify(value)

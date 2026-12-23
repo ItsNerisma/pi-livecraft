@@ -32,7 +32,7 @@ server/backend.ts ─── JSON Lines over local TCP ──▶ server/manager.t
 
 Use the [`src/features/` map](/src/features/README.md) to locate frontend ownership. Features with non-obvious contracts add a short README beside their code rather than expanding this system overview.
 
-`src/api.ts` is the frontend's only HTTP and SSE boundary. It owns request encoding, error conversion, manager-event parsing and validation, and the `EventSource` subscription. Native retry handles transient errors; a terminal `CLOSED` stream gets a new subscription. On mobile, foregrounding the app or coming back online replaces even a seemingly open stream. The initial manager event then resynchronizes the session list and selected snapshot. A component does not communicate directly with the manager or a Pi process.
+`src/api.ts` is the frontend's only HTTP and SSE boundary. It owns request encoding, error conversion, manager-event parsing and validation, and the `EventSource` subscription. Native retry handles transient errors; a terminal `CLOSED` stream gets a new subscription. On mobile, foregrounding the app or coming back online replaces even a seemingly open stream. The first manager event after a gap resynchronizes the session list and selected snapshot. On initial page load the workspace and conversation hooks already started those reads. A component does not communicate directly with the manager or a Pi process.
 
 `src/App.css` orders the stylesheets. Global and responsive rules live in `src/styles/`; feature-specific rules are colocated with their feature.
 
@@ -56,7 +56,7 @@ Use the [`src/features/` map](/src/features/README.md) to locate frontend owners
 
 The backend checks the SHA-256 digest of the requested prefix against the current branch, including fork permissions. On a match, `retainedMessages` is the prefix length and `messages` contains only the suffix. Otherwise the backend sends the full history with `retainedMessages: 0`. A separate digest covers models, commands and prompt templates: `catalog: null` reuses the previous lists. State, goal, stats and replay events are always fresh. The backend keeps no per-tab history and still requests the complete entries from Pi.
 
-`server/http-encoding.ts` streams large snapshot and transcript responses through gzip when the browser accepts it. Small updates and the SSE stream stay uncompressed. The browser decodes the response before `src/api.ts` reconstructs the full snapshot and the runtime applies it. A backend that ignores the header continues to work through its full response.
+`server/http-encoding.ts` streams large snapshots, transcripts and recent-session lists through gzip when the browser accepts it. Small updates and the SSE stream stay uncompressed. The browser decodes the response before `src/api.ts` reconstructs the full snapshot and the runtime applies it. A backend that ignores the header continues to work through its full response.
 
 ## Main flows
 

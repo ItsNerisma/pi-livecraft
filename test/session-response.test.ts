@@ -22,7 +22,15 @@ test('session history negotiates gzip without changing full or incremental snaps
   const initial = await snapshotUpdate(snapshot, 'initial')
   const update = await snapshotUpdate(snapshot, initial.revision)
   const transcript = { messages: snapshot.messages, sessionPath: '/demo', meta: {}, updatedAt: 1 }
+  const recent = Array.from({ length: 200 }, (_, index) => ({
+    id: String(index),
+    cwd: '/demo',
+    name: `Saved session ${index}`,
+    sessionPath: `/sessions/${index}.jsonl`,
+    updatedAt: index,
+  }))
   const cases = [
+    { value: recent, accept: 'gzip', compressed: true },
     { value: snapshot, accept: 'gzip, deflate, br', compressed: true },
     { value: initial, accept: 'gzip', compressed: true },
     { value: transcript, accept: 'gzip', compressed: true },

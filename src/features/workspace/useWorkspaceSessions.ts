@@ -134,10 +134,12 @@ export function useWorkspaceSessions(
   // The first launch unfolds only the most recent workspaces, in the default small mode, so
   // an accumulated history stays scannable. Later launches keep the layout the user left.
   useEffect(() => {
-    if (collapsedLayoutSeededRef.current || groups.length === 0) return
+    if (collapsedLayoutSeededRef.current || isRefreshingSessions || groups.length === 0) return
     collapsedLayoutSeededRef.current = true
-    setCollapsedWorkspacePaths(defaultCollapsedWorkspacePaths(groups))
-  }, [groups])
+    const collapsed = new Set(defaultCollapsedWorkspacePaths(groups))
+    if (selectedSession) collapsed.delete(selectedSession.cwd)
+    setCollapsedWorkspacePaths(collapsed)
+  }, [groups, isRefreshingSessions, selectedSession])
 
   // A session selected from anywhere reveals its section. Only a selection change
   // reopens it, so collapsing the current section survives later refreshes. A session
@@ -161,59 +163,61 @@ export function useWorkspaceSessions(
     if (collapsedLayoutSeededRef.current) writeCollapsedWorkspaces(collapsedWorkspacePaths)
   }, [collapsedWorkspacePaths])
 
-  /** Reloads every workspace section while discarding responses superseded by a newer refresh. */
+  /** Publish each list as soon as it arrives: Pi status checks and disk reads can stall independently. */
   const refreshSessions = useCallback(async () => {
     const version = ++refreshVersionRef.current
     setIsRefreshingSessions(true)
-    try {
-      const [nextSessions, nextRecentSessions] = await Promise.all([
-        listSessions(),
-        listRecentSessions(),
-      ])
+    const live = listSessions().then(next => {
       if (version !== refreshVersionRef.current) return
-      const recentNames = new Map(
-        nextRecentSessions.map((session) => [session.sessionPath, session.name]),
+      const names = new Map(sessionsRef.current.map(session => [session.id, session.name]))
+      setSessions(next.map(session => {
+        const name = names.get(session.id)
+        return name && name !== 'New session' ? { ...session, name } : session
+      }))
+      setSelectedId(current => next.some(session => session.id === current) ? current : '')
+      onSessionsRefreshed(next)
+      return next
+    })
+    const recent = listRecentSessions().then(next => {
+      if (version !== refreshVersionRef.current) return
+      setRecentSessions(next)
+      setSentSessions(current =>
+        current.filter(sent =>
+          !next.some(row => row.id === sent.id || row.sessionPath === sent.sessionPath)
+        )
       )
-      const namedSessions = nextSessions.map((session) => {
-        const recentName = session.sessionPath ? recentNames.get(session.sessionPath) : undefined
-        const previousName = sessionsRef.current.find((current) => current.id === session.id)?.name
-        return recentName
-          ? { ...session, name: recentName }
-          : previousName && previousName !== 'New session'
-          ? { ...session, name: previousName }
-          : session
+      return next
+    })
+    const [active, history] = await Promise.allSettled([live, recent])
+    if (version !== refreshVersionRef.current) return
+    setIsRefreshingSessions(false)
+    if (active.status === 'rejected') return onError(active.reason)
+    if (history.status === 'rejected') return onError(history.reason)
+    const nextSessions = active.value
+    const nextRecentSessions = history.value
+    if (!nextSessions || !nextRecentSessions) return
+
+    // Merge only names: live status or pending dialogs may have changed since the first response.
+    const recentNames = new Map(nextRecentSessions.map(row => [row.sessionPath, row.name]))
+    setSessions(current =>
+      current.map(session => {
+        const name = session.sessionPath && recentNames.get(session.sessionPath)
+        return name && name !== session.name ? { ...session, name } : session
       })
-      setSessions(namedSessions)
-      setCompletedSessionIds((current) => {
-        if (current.size === 0) return current
-        const sessionKeys = new Set(
-          nextSessions.flatMap((session) =>
-            [session.id, session.sessionPath].filter((key): key is string => Boolean(key))
-          ),
-        )
-        const recentKeys = new Set(nextRecentSessions.map((session) => session.sessionPath))
-        const next = keepRecentCompletedSessionIds(
-          [...current].filter((key) => sessionKeys.has(key) || recentKeys.has(key)),
-        )
-        return next.size === current.size ? current : next
-      })
-      setRecentSessions(nextRecentSessions)
-      setSentSessions((current) =>
-        current.filter((sent) =>
-          !nextRecentSessions.some((recent) =>
-            recent.id === sent.id || recent.sessionPath === sent.sessionPath
-          )
-        )
+    )
+    setCompletedSessionIds((current) => {
+      if (current.size === 0) return current
+      const sessionKeys = new Set(
+        nextSessions.flatMap((session) =>
+          [session.id, session.sessionPath].filter((key): key is string => Boolean(key))
+        ),
       )
-      setSelectedId((current) =>
-        nextSessions.some((session) => session.id === current) ? current : ''
+      const recentKeys = new Set(nextRecentSessions.map((session) => session.sessionPath))
+      const next = keepRecentCompletedSessionIds(
+        [...current].filter((key) => sessionKeys.has(key) || recentKeys.has(key)),
       )
-      onSessionsRefreshed(nextSessions)
-    } catch (cause) {
-      if (version === refreshVersionRef.current) onError(cause)
-    } finally {
-      if (version === refreshVersionRef.current) setIsRefreshingSessions(false)
-    }
+      return next.size === current.size ? current : next
+    })
   }, [onError, onSessionsRefreshed])
 
   useEffect(() => void refreshSessions(), [refreshSessions])
@@ -262,6 +266,8 @@ export function useWorkspaceSessions(
   }, [addWorkspacePath, selectedSessionCwd])
 
   const toggleWorkspaceCollapsed = useCallback((path: string): void => {
+    // A user choice made while only one list is visible takes precedence over first-run seeding.
+    collapsedLayoutSeededRef.current = true
     setCollapsedWorkspacePaths((current) => {
       const next = new Set(current)
       if (!next.delete(path)) next.add(path)

@@ -917,23 +917,30 @@ function App() {
   replayPiEventRef.current = handleManagerPiEvent
 
   useEffect(() => {
+    // The workspace and conversation hooks already fetch on mount. The opening SSE status
+    // must not supersede those reads; only a later connection needs gap recovery.
+    let awaitingInitialStatus = true
     const events = subscribeManagerEvents((managerEvent) => {
       if (
         managerEvent.event === 'manager_connected' || managerEvent.event === 'manager_disconnected'
       ) {
         setPiConnection(managerEvent.event === 'manager_connected' ? 'connected' : 'disconnected')
-        if (managerEvent.event === 'manager_connected') clearManagerUnavailableToasts()
+        if (managerEvent.event === 'manager_connected') {
+          clearManagerUnavailableToasts()
+          if (!awaitingInitialStatus) {
+            void refreshSessions()
+            void refreshSnapshot(selectedIdRef.current)
+          }
+        }
+        awaitingInitialStatus = false
         clearActivity()
       }
       if (managerEvent.event === 'manager_status' && isManagerRuntimeStatus(managerEvent.data))
         setManagerRuntimeStatus(managerEvent.data)
       if (
-        managerEvent.event === 'manager_connected' || managerEvent.event === 'session_created'
-        || managerEvent.event === 'session_exited' || managerEvent.event === 'session_reassigned'
+        managerEvent.event === 'session_created' || managerEvent.event === 'session_exited'
+        || managerEvent.event === 'session_reassigned'
       ) void refreshSessions()
-      // A reconnect follows a gap in which Pi events were never delivered, so re-read the selected
-      // session and let the runtime reconcile the agent turn from Pi's own state.
-      if (managerEvent.event === 'manager_connected') void refreshSnapshot(selectedIdRef.current)
       if (managerEvent.event === 'pi' && isObject(managerEvent.data))
         handleManagerPiEvent(
           managerEvent.sessionId,
@@ -941,6 +948,7 @@ function App() {
           managerEvent.sequence,
         )
     }, reason => {
+      awaitingInitialStatus = false
       resetEventSequence()
       setPiConnection('connecting')
       clearActivity()

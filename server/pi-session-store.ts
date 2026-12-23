@@ -34,6 +34,7 @@ interface PiSessionFile {
 
 const MAX_SESSIONS_PER_WORKSPACE = 30
 const SESSION_SCAN_BATCH_SIZE = 100
+const HEADER_PREFIX_BYTES = 1024
 const HEAD_CHUNK_BYTES = 64 * 1024
 const TAIL_CHUNK_BYTES = 64 * 1024
 const TAIL_SCAN_BUDGET = 2 * 1024 * 1024
@@ -239,9 +240,16 @@ async function readSessionHeader(canonicalPath: string): Promise<PiSessionFile |
   let handle: FileHandle | undefined
   try {
     handle = await open(canonicalPath, 'r')
-    const head = Buffer.alloc(HEAD_CHUNK_BYTES)
-    const { bytesRead } = await handle.read(head, 0, HEAD_CHUNK_BYTES, 0)
-    const lineEnd = head.subarray(0, bytesRead).indexOf(0x0a)
+    // Most headers fit in 1 KiB. Only long paths and metadata need the full header budget.
+    let head = Buffer.alloc(HEADER_PREFIX_BYTES)
+    const { bytesRead } = await handle.read(head, 0, head.length, 0)
+    let lineEnd = head.subarray(0, bytesRead).indexOf(0x0a)
+    if (lineEnd < 0 && bytesRead === head.length) {
+      const rest = Buffer.alloc(HEAD_CHUNK_BYTES - bytesRead)
+      const tail = await handle.read(rest, 0, rest.length, bytesRead)
+      head = Buffer.concat([head, rest.subarray(0, tail.bytesRead)])
+      lineEnd = head.indexOf(0x0a)
+    }
     if (lineEnd < 0) return null
     const header = parseHeader(head.toString('utf8', 0, lineEnd))
     if (!header) return null
@@ -274,13 +282,16 @@ async function readSessionLines(path: string, size: number): Promise<string[]> {
     let tail = ''
     let position = size
     let scanned = 0
-    while (position > HEAD_CHUNK_BYTES && scanned < TAIL_SCAN_BUDGET && !hasParseableLine(tail)) {
+    while (position > HEAD_CHUNK_BYTES && scanned < TAIL_SCAN_BUDGET) {
       const chunkSize = Math.min(TAIL_CHUNK_BYTES, position - HEAD_CHUNK_BYTES)
       position -= chunkSize
       const chunk = Buffer.alloc(chunkSize)
       const { bytesRead } = await handle.read(chunk, 0, chunkSize, position)
-      tail = chunk.subarray(0, bytesRead).toString('utf8') + tail
+      const bytes = chunk.subarray(0, bytesRead)
+      tail = bytes.toString('utf8') + tail
       scanned += chunkSize
+      // Inside a large tool result there is no new JSON line to parse until a record boundary.
+      if ((bytes.includes(0x0a) || bytes[0] === 0x7b) && hasParseableLine(tail)) break
     }
     return (head.subarray(0, headBytes).toString('utf8') + tail).split('\n')
   } finally {

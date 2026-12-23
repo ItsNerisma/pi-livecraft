@@ -64,6 +64,22 @@ test('sorts canonical Pi sessions by their last message timestamp', async () => 
   ])
 })
 
+test('indexes a session whose first line exceeds the short header read', async () => {
+  const { directory, workspace } = await fixture()
+  const parent = '/project/' + 'a'.repeat(2048)
+  await writeSession(
+    join(directory, 'child.jsonl'),
+    workspace,
+    'child',
+    'Child',
+    undefined,
+    undefined,
+    parent,
+  )
+  const [child] = await listRecentPiSessions(directory)
+  assert.equal(child.parentSessionPath, parent)
+})
+
 test('retains a child session parent path from the Pi header', async () => {
   const { directory, workspace } = await fixture()
   const parentPath = join(directory, 'parent.jsonl')
