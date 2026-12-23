@@ -62,6 +62,7 @@ import {
   tabUnwatched,
 } from './features/notifications/tab-attention.ts'
 import { watchMobileUpdates } from './features/notifications/mobile-update.ts'
+import { StartupDiagnostic } from './features/notifications/StartupDiagnostic.tsx'
 import { ToastStack, type Toast } from './features/notifications/ToastStack.tsx'
 import { sessionActivity, type PiConnection } from './features/conversation/activity.ts'
 import { PromptQueue } from './features/composer/PromptQueue.tsx'
@@ -145,12 +146,14 @@ const delegatedSessionToolNames = new Set(['delegate'])
 const delegatedSessionRefreshDelaysMs = [1_500, 5_000]
 const managerUnavailableMessage = 'Pi manager is unavailable'
 const managerUnavailableToastDelayMs = 1_000
+const diagnoseStartup = new URLSearchParams(window.location.search).get('diagnostic') === '1'
 
 function nextConversationView(current: ConversationView): ConversationView {
   if (current === 'simple') return 'semi-detailed'
   if (current === 'semi-detailed') return 'detailed'
   return 'simple'
 }
+
 /** Orchestrates workspace state, Pi events, and UI panels. */
 function App() {
   // Workspace and sessions
@@ -1496,6 +1499,9 @@ function App() {
         '--workspace-sidebar-width': `${workspaceSidebarWidth}px`,
       } as CSSProperties}
     >
+      {diagnoseStartup && (
+        <StartupDiagnostic conversationReady={Boolean(selectedSessionId && !sessionIsLoading)} />
+      )}
       {mobile && (
         <MobileNavBar
           activePanel={panel}

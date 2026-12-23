@@ -17,6 +17,12 @@ the waiting worker to activate and reloads only the window that accepted.
 Keep notification state and cross-feature policy in `App.tsx`. Keep presentation and colocated
 styles in this directory.
 
+## Temporary startup diagnostic
+
+Open `/?diagnostic=1` in the same browser profile to see timings relative to navigation start. The JS and CSS rows show the last initial asset of each kind to finish. `SW` means the browser consulted a service worker, not necessarily a cache hit. Sizes are encoded body sizes, not network traffic. The first contentful paint appears only when the browser reports it. Conversation readiness means React committed the selected session with its snapshot; it does not include the loading overlay fade.
+
+The report reads the local performance timeline without making requests or storing data. **Copier** copies only the displayed labels, times and sizes. Remove the query parameter to disable it.
+
 ## Tab attention
 
 `tab-attention.ts` owns the browser-tab completion badge: a red dot composited onto the current

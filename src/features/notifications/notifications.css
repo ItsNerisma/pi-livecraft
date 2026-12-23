@@ -36,6 +36,26 @@
   pointer-events: auto;
   animation: toast-in 160ms ease-out;
 }
+.toast.startup-diagnostic {
+  position: fixed;
+  z-index: 31;
+  top: max(10px, env(safe-area-inset-top));
+  right: max(10px, env(safe-area-inset-right));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  width: min(390px, calc(100% - 20px));
+  max-height: 80dvh;
+  overflow: auto;
+}
+.startup-diagnostic .toast-message {
+  grid-column: 1 / -1;
+  white-space: pre-wrap;
+  font-variant-numeric: tabular-nums;
+  user-select: text;
+}
+.startup-diagnostic .toast-action {
+  justify-self: start;
+}
 .toast.error {
   border-color: var(--danger);
   background: var(--danger-soft);
