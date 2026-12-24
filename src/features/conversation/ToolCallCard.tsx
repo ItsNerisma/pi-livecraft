@@ -1,9 +1,8 @@
-import { memo, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { resolveFileIcon } from '../../../shared/file-icon.ts'
 import { isObject } from '../../../shared/is-object.ts'
 import { Tooltip } from '../../components/Tooltip.tsx'
 import { CopyButton } from './CopyButton.tsx'
-import { canHighlightFile } from './file-preview.ts'
 import { formatDuration } from './message-usage.ts'
 import { OpenFileButton } from './OpenFileButton.tsx'
 import {
@@ -96,13 +95,12 @@ export const ToolCallCard = memo(function ToolCallCard({
   const filePath = toolName === 'read' || toolName === 'write' || toolName === 'edit'
     ? toolFilePath(args)
     : null
-  // Pi can identify an edit after the card mounts. Only persist an explicit user choice.
-  const [expansion, setExpanded] = useState<boolean>()
-  const expanded = expansion ?? (toolName === 'edit' && !semiDetailed)
-  const [loadingOutput, setLoadingOutput] = useState(false)
+  const [detailedExpanded, setDetailedExpanded] = useState(true)
   const [semiExpanded, setSemiExpanded] = useState(false)
+  const expanded = semiDetailed ? semiExpanded : detailedExpanded
+  const [loadingOutput, setLoadingOutput] = useState(false)
+  const requestedOutput = useRef(false)
   const [partialOutputExpanded, setPartialOutputExpanded] = useState(false)
-  const [codeRendered, setCodeRendered] = useState(false)
   const [argsExpanded, setArgsExpanded] = useState(false)
   const cardRef = useRef<HTMLElement>(null)
   const input = formatToolData(args)
@@ -152,10 +150,11 @@ export const ToolCallCard = memo(function ToolCallCard({
     : displayedOutput
   const isRenderable = display.kind === 'csv' || display.kind === 'markdown'
     || display.kind === 'html' || display.kind === 'svg'
-  const hasRenderedPreview = isRenderable && hasResult && !expanded && !resultError
-  const hasCodePreview = display.kind === 'code' && hasResult && !expanded
-    && canHighlightFile(content)
-  const isNearViewport = useInView(cardRef, hasCodePreview || hasRenderedPreview)
+  const isNearViewport = useInView(
+    cardRef,
+    hasResult && (!semiDetailed || semiExpanded)
+      && (!!loadOutput || isRenderable || display.kind === 'code'),
+  )
   const contentError = resultError
   const diff = isObject(resultDetails) && typeof resultDetails.diff === 'string'
     ? resultDetails.diff
@@ -187,14 +186,28 @@ export const ToolCallCard = memo(function ToolCallCard({
   const streamingPreviewText = streamingArgs && streamingArgs.length > maxPreviewChars
     ? `${streamingArgs.slice(0, maxPreviewChars)}…`
     : streamingArgs
-  const renderingCode = display.kind === 'code' && canHighlightFile(content) && expanded
-    && !codeRendered
+  const fetchOutput = useCallback(async () => {
+    if (!loadOutput) return true
+    requestedOutput.current = true
+    setLoadingOutput(true)
+    try {
+      await loadOutput(id)
+      return true
+    } catch (cause) {
+      if (!(cause instanceof DOMException && cause.name === 'AbortError')) onError(cause)
+      return false
+    } finally {
+      setLoadingOutput(false)
+    }
+  }, [id, loadOutput, onError])
 
+  // History updates recreate loadOutput. Only try once automatically; a click can retry.
   useEffect(() => {
-    if (!expanded || display.kind !== 'code' || codeRendered) return
-    const timeout = window.setTimeout(() => setCodeRendered(true), 0)
-    return () => window.clearTimeout(timeout)
-  }, [codeRendered, display.kind, expanded])
+    if (!loadOutput) requestedOutput.current = false
+    else if (!semiDetailed && expanded && isNearViewport && !requestedOutput.current) {
+      void fetchOutput()
+    }
+  }, [expanded, fetchOutput, isNearViewport, loadOutput, semiDetailed])
 
   useEffect(() => {
     if (semiDetailed) setSemiExpanded(false)
@@ -203,23 +216,9 @@ export const ToolCallCard = memo(function ToolCallCard({
   /** Expands the call from its header-only presentation or toggles its full result. */
   const activate = async () => {
     if (loadingOutput) return
-    if (showDeferredPreview) {
-      setLoadingOutput(true)
-      try {
-        await loadOutput(id)
-      } catch (cause) {
-        if (!(cause instanceof DOMException && cause.name === 'AbortError')) onError(cause)
-        return
-      } finally {
-        setLoadingOutput(false)
-      }
-    }
-    if (semiDetailed) {
-      if (!semiExpanded) setExpanded(true)
-      setSemiExpanded((isExpanded) => !isExpanded)
-      return
-    }
-    setExpanded(showDeferredPreview ? true : !expanded)
+    if (showDeferredPreview && !await fetchOutput()) return
+    if (semiDetailed) setSemiExpanded(!semiExpanded)
+    else setDetailedExpanded(showDeferredPreview ? true : !expanded)
   }
 
   const showDetails = !semiDetailed || semiExpanded
@@ -435,7 +434,7 @@ export const ToolCallCard = memo(function ToolCallCard({
                     content={content}
                     display={display}
                     onCollapse={activate}
-                    renderingCode={renderingCode}
+                    isNearViewport={isNearViewport}
                     diffLines={diffLines}
                     changes={changes}
                   />

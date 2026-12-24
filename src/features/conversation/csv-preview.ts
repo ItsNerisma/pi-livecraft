@@ -3,7 +3,6 @@ export const csvPreviewLimits = {
   maxColumns: 8,
   maxRows: 20,
   maxScanCharacters: 64_000,
-  maxSourceCharacters: 20_000,
 } as const
 
 export interface CsvPreview {
@@ -74,12 +73,4 @@ export function parseCsvPreview(content: string): CsvPreview {
 
   if (index < content.length) truncated = true
   return { rows, truncated }
-}
-
-/** Returns a bounded source view while preserving the complete content for copying. */
-export function csvSourcePreview(content: string): { text: string; truncated: boolean } {
-  const maxCharacters = csvPreviewLimits.maxSourceCharacters
-  return content.length <= maxCharacters
-    ? { text: content, truncated: false }
-    : { text: `${content.slice(0, maxCharacters)}…`, truncated: true }
 }

@@ -270,19 +270,6 @@
   padding: 9px 10px;
   font: 11px/1.5 ui-monospace, monospace;
 }
-.tool-call-csv-source {
-  max-height: 540px;
-  overflow: auto;
-}
-.tool-call-csv-source > pre {
-  margin: 0;
-  border: 0;
-  border-radius: 0;
-  padding: 9px 10px;
-  color: inherit;
-  font: 11px/1.5 ui-monospace, monospace;
-  white-space: pre;
-}
 .tool-call-svg-preview {
   display: block;
   max-width: 100%;
@@ -320,6 +307,8 @@
   padding-top: 0;
 }
 .tool-call-content {
+  max-height: 540px;
+  overflow: auto;
   background: var(--canvas);
   cursor: pointer;
 }
@@ -328,6 +317,7 @@
 }
 .tool-call-edit-diff {
   display: grid;
+  grid-auto-rows: max-content;
   gap: 8px;
   background: var(--surface);
 }
@@ -394,43 +384,17 @@
 .tool-call-edit-line.added > i {
   color: var(--success);
 }
-.tool-call-loading {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px;
-  color: var(--muted);
-}
 .tool-call-notice {
   margin: 10px 10px 0;
   color: var(--muted);
   font: 11px/1.5 ui-sans-serif, system-ui, sans-serif;
 }
-.tool-call.semi-detailed .tool-call-content,
 .tool-call.semi-detailed .tool-call-preview {
   max-height: 540px;
   overflow-y: auto;
 }
-.tool-call.semi-detailed .tool-call-content-markdown {
+.tool-call-content-markdown {
   max-height: 380px;
-}
-.tool-call-content.tool-call-content-scrollable {
-  max-height: 540px;
-  overflow-y: auto;
-}
-.tool-call-content.tool-call-content-markdown {
-  max-height: 380px;
-  overflow-y: auto;
-}
-.tool-call-content.tool-call-content-scrollable > pre {
-  margin: 0;
-  border: 0;
-  border-radius: 0;
-  padding: 9px 10px;
-  color: inherit;
-  font: 11px/1.5 ui-monospace, monospace;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
 }
 .tool-call-content > pre {
   margin: 0;
@@ -441,6 +405,9 @@
   font: 11px/1.5 ui-monospace, monospace;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+.tool-call-csv-source > pre {
+  white-space: pre;
 }
 .tool-call-markdown-preview {
   max-height: 380px;

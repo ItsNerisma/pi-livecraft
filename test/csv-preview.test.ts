@@ -1,10 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {
-  csvPreviewLimits,
-  csvSourcePreview,
-  parseCsvPreview,
-} from '../src/features/conversation/csv-preview.ts'
+import { csvPreviewLimits, parseCsvPreview } from '../src/features/conversation/csv-preview.ts'
 
 test('parses quoted commas, escaped quotes, and multiline fields', () => {
   assert.deepEqual(
@@ -21,7 +17,7 @@ test('parses quoted commas, escaped quotes, and multiline fields', () => {
 })
 
 test('bounds rows, columns, cells, and scanned input', () => {
-  const manyRows = Array.from({ length: csvPreviewLimits.maxRows + 1 }, (_, i) => `row-${i}`)
+  const manyRows = Array.from({ length: 4_000 }, (_, i) => `row-${i}`)
   const manyColumns = Array.from({ length: csvPreviewLimits.maxColumns + 1 }, () => 'cell').join(
     ',',
   )
@@ -40,13 +36,4 @@ test('bounds rows, columns, cells, and scanned input', () => {
     parseCsvPreview('x'.repeat(csvPreviewLimits.maxScanCharacters + 1)).truncated,
     true,
   )
-})
-
-test('bounds the expanded source without changing the copied value', () => {
-  const content = 'x'.repeat(csvPreviewLimits.maxSourceCharacters + 1)
-  const preview = csvSourcePreview(content)
-
-  assert.equal(preview.text.length, csvPreviewLimits.maxSourceCharacters + 1)
-  assert.equal(preview.truncated, true)
-  assert.equal(preview.text.startsWith('x'.repeat(csvPreviewLimits.maxSourceCharacters)), true)
 })

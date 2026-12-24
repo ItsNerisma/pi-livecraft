@@ -9,7 +9,7 @@ import {
 } from 'react'
 import { canHighlightFile } from './file-preview.ts'
 import { Markdown } from './Markdown.tsx'
-import { csvSourcePreview, parseCsvPreview, type CsvPreview } from './csv-preview.ts'
+import { parseCsvPreview, type CsvPreview } from './csv-preview.ts'
 import { ToolCallEditDiff } from './ToolCallEditDiff.tsx'
 import {
   lineLabel,
@@ -216,26 +216,13 @@ function CsvTable({ preview }: { preview: CsvPreview }) {
   )
 }
 
-/** Displays a bounded CSV source while preserving the complete value for copying. */
-function CsvSourceContent({ content, onCollapse }: { content: string; onCollapse: () => void }) {
-  const source = csvSourcePreview(content)
-  return (
-    <section className='tool-call-content tool-call-csv-source' onClick={onCollapse}>
-      {source.truncated && (
-        <p className='tool-call-notice'>Source preview limited to 20,000 characters.</p>
-      )}
-      <pre>{source.text}</pre>
-    </section>
-  )
-}
-
 /** Displays the full result in its appropriate format instead of the preview. */
 export function ToolCallContent({
   call,
   content,
   display: rawContentDisplay,
   onCollapse,
-  renderingCode,
+  isNearViewport,
   diffLines,
   changes,
 }: {
@@ -243,17 +230,10 @@ export function ToolCallContent({
   content: string
   display: ReadContentDisplay
   onCollapse: () => void
-  renderingCode: boolean
+  isNearViewport: boolean
   diffLines: EditDiffLine[]
   changes: ToolEditChange[]
 }) {
-  if (renderingCode)
-    return (
-      <section className='tool-call-content tool-call-loading' role='status' onClick={onCollapse}>
-        <span aria-hidden='true' className='spinner' />Highlighting file…
-      </section>
-    )
-
   if (diffLines.length > 0 || changes.length > 0)
     return (
       <ToolCallEditDiff
@@ -270,16 +250,22 @@ export function ToolCallContent({
     ? ({ kind: 'code' as const, language: 'markdown' })
     : rawContentDisplay
   if (rawContentDisplay.kind === 'csv')
-    return <CsvSourceContent content={content} onCollapse={onCollapse} />
+    return (
+      <section className='tool-call-content tool-call-csv-source' onClick={onCollapse}>
+        <pre>{content}</pre>
+      </section>
+    )
 
-  const isRenderable = rawContentDisplay.kind === 'markdown'
-    || rawContentDisplay.kind === 'html'
-    || rawContentDisplay.kind === 'svg'
-  const contentClassName = isRenderable
-    ? `tool-call-content tool-call-content-scrollable${
-      rawContentDisplay.kind === 'markdown' ? ' tool-call-content-markdown' : ''
-    }`
+  const contentClassName = rawContentDisplay.kind === 'markdown'
+    ? 'tool-call-content tool-call-content-markdown'
     : 'tool-call-content'
+  // Avoid mounting a syntax or Markdown tree for every result in a history page.
+  if (!isNearViewport && display.kind !== 'text')
+    return (
+      <section className={contentClassName} onClick={onCollapse}>
+        <pre>{content}</pre>
+      </section>
+    )
   if (rawContentDisplay.kind === 'markdown' && call.name === 'delegate')
     return (
       <section className={contentClassName} onClick={onCollapse}>
@@ -322,11 +308,8 @@ export function ToolCallContent({
           : <pre>{content}</pre>}
       </section>
     )
-  const plainSectionClass = isRenderable
-    ? 'tool-call-content tool-call-content-scrollable'
-    : 'tool-call-content'
   return (
-    <section className={plainSectionClass} onClick={onCollapse}>
+    <section className={contentClassName} onClick={onCollapse}>
       {isReadOrWrite
         ? <NumberedPre content={content} startLine={startLine} />
         : <pre>{content}</pre>}
