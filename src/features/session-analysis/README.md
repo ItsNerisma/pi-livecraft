@@ -2,7 +2,15 @@
 
 Session analysis turns the selected Pi conversation into a compact dashboard. It is useful for finding expensive turns, noisy tools, repeated failures, or the point where context usage started to climb.
 
-The dashboard is derived in the frontend. Opening it does not call another model; the explicit interpretation action runs a short isolated prompt and never alters the session.
+The dashboard is derived in the frontend. Opening it does not call another model; the explicit interpretation action runs a short isolated prompt and never alters the session. The Review mode is a local read-only activity recap derived from recorded messages, with no Pi extension required.
+
+## Review mode
+
+Review shows observed checkpoints for each user request: title, cost and duration when measured, files read by successful `read` calls, files modified by successful `edit`/`write` calls, bash commands with their observed status or error, and explicit failures. Rows navigate to the existing request, message, or tool call in the conversation. When Pi recorded an exact diff in a result's details, the modified-file row says `exact diff` and jumps to that tool call; otherwise the path still jumps to the latest successful modification. Request entries and tool rows carry the same message or tool targets used by the rest of the widget.
+
+Two requests can be compared from the selectors: counts cover files read, modified files, commands, tools, and failures; cost and duration deltas appear only when both requests were measured; added scope lists paths read or modified in B but absent from A. Comparison never restores files, reads Git, or calls a model.
+
+Review is an activity summary, not a statement of current file state. A successful tool result records what the transcript observed, not what exists on disk now. Pending calls and failed edits do not count as files read or modified, and test commands are reported only by their recorded command status; a test is never assumed to have run or passed. Missing arguments, projected history entries, previewed results, and tool calls counted by Pi outside the analyzed history are reported as partial history. Large results and old history slots arrive as previews, so exact diffs and full output may require expanding the linked tool card.
 
 ## What it shows
 
@@ -32,6 +40,6 @@ Tool input and output rankings measure serialized input and raw output size, not
 
 ## Ownership and validation
 
-`analyzeSession()` derives the report in linear time from the current session snapshot, Pi session stats, and live telemetry. `SessionAnalysisWidget` owns ranking choices, the optional isolated interpretation, and presentation. `App.tsx` supplies conversation navigation.
+`analyzeSession()` derives the report in linear time from the current session snapshot, Pi session stats, and live telemetry. `session-review.ts` builds review checkpoints and comparisons from the same per-request aggregation, including Pi's recorded diffs and projected-history signals. `SessionAnalysisWidget` owns mode and ranking choices, the optional isolated interpretation, and presentation; `SessionReviewView` renders the review mode. `App.tsx` supplies conversation navigation.
 
 Focused coverage: `test/session-analysis.test.ts`.

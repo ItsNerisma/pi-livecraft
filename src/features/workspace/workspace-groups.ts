@@ -1,5 +1,8 @@
 import type { RecentSession, SessionSummary } from '../../../shared/types.ts'
-import { defaultExpandedWorkspaceSectionCount } from './workspace-sidebar.ts'
+import {
+  defaultExpandedWorkspaceSectionCount,
+  visibleWorkspaceSessionCount,
+} from './workspace-sidebar.ts'
 
 /** One collapsible workspace section of the session sidebar. */
 export interface WorkspaceSessionNode extends RecentSession {
@@ -18,6 +21,15 @@ export interface WorkspaceGroup {
   sessionTree: WorkspaceSessionNode[]
   /** Newest row timestamp, or 0 for a workspace that has no sessions yet. */
   latestActivity: number
+}
+
+/** A section result from `filterWorkspaceGroups`. */
+export interface WorkspaceGroupSearchResult extends WorkspaceGroup {
+  /**
+   * Whether a non-empty query matched the workspace itself or only loaded session titles.
+   * Absent for an empty query, which returns every section unchanged.
+   */
+  matchedBy?: 'workspace' | 'session'
 }
 
 /**
@@ -64,28 +76,145 @@ export function defaultCollapsedWorkspacePaths(
 }
 
 /**
- * Sections whose name or path contains the query, case-insensitively, with the sections
- * whose name starts with it first. Each match keeps its own collapse state and sessions;
+ * Sections whose name or path contains the query, or that hold a loaded session whose title
+ * contains it, case-insensitively. Workspace matches keep all their sessions; session-title
+ * matches keep the matching rows plus the ancestors needed to place them in the tree.
+ * Workspace name prefixes rank first, then other workspace matches, then session titles;
  * an empty query keeps every section in its current order.
  */
 export function filterWorkspaceGroups(
   groups: readonly WorkspaceGroup[],
   query: string,
-): WorkspaceGroup[] {
+): WorkspaceGroupSearchResult[] {
   const needle = query.trim().toLowerCase()
   if (!needle) return [...groups]
-  const matches = groups.filter((group) =>
-    group.name.toLowerCase().includes(needle) || group.path.toLowerCase().includes(needle)
-  )
-  // Sections are ordered by activity, and a stable sort keeps that order inside each group:
-  // a name that starts with the query ranks above one that merely contains it.
-  return matches.sort(
-    (left, right) => matchRank(left, needle) - matchRank(right, needle),
-  )
+  const matches: { group: WorkspaceGroupSearchResult; rank: number }[] = []
+  for (const group of groups) {
+    if (
+      group.name.toLowerCase().includes(needle)
+      || group.path.toLowerCase().includes(needle)
+    ) {
+      matches.push({ group: { ...group, matchedBy: 'workspace' }, rank: matchRank(group, needle) })
+      continue
+    }
+    const sessionTree = filterSessionTreeByTitle(group.sessionTree, needle)
+    if (sessionTree.length === 0) continue
+    matches.push({
+      group: {
+        ...group,
+        sessions: group.sessions.filter((session) => titleMatches(session.name, needle)),
+        sessionTree,
+        matchedBy: 'session',
+      },
+      rank: 2,
+    })
+  }
+  // Sections are ordered by activity, and a stable sort keeps that order inside each rank.
+  return matches.sort((left, right) => left.rank - right.rank).map(({ group }) => group)
+}
+
+/** Rendered state of one sidebar section for the current search and layout toggles. */
+export interface WorkspaceSectionView {
+  /** Whether the section body stays folded. */
+  collapsed: boolean
+  /** Whether the full root list is shown. */
+  expanded: boolean
+  /** Root rows visible at this step. */
+  visibleSessions: WorkspaceSessionNode[]
+  /** Root rows hidden behind the `Show N more` control. */
+  hiddenSessionCount: number
+  /** Whether folded parent rows stay open so matched descendants remain reachable. */
+  revealChildren: boolean
+}
+
+/**
+ * Computes the rendered section state. Workspace matches keep the user's collapse and
+ * pagination state; session-title matches reveal every matching branch without writing
+ * those states, so clearing the search restores the previous layout.
+ */
+export function workspaceSectionView(
+  group: WorkspaceGroupSearchResult,
+  collapsedWorkspacePaths: ReadonlySet<string>,
+  expandedWorkspacePaths: ReadonlySet<string>,
+): WorkspaceSectionView {
+  const titleSearch = group.matchedBy === 'session'
+  const collapsed = titleSearch ? false : collapsedWorkspacePaths.has(group.path)
+  const expanded = titleSearch || expandedWorkspacePaths.has(group.path)
+  const visibleSessions = expanded
+    ? group.sessionTree
+    : group.sessionTree.slice(0, visibleWorkspaceSessionCount)
+  return {
+    collapsed,
+    expanded,
+    visibleSessions,
+    hiddenSessionCount: expanded
+      ? 0
+      : Math.max(0, group.sessionTree.length - visibleSessions.length),
+    revealChildren: titleSearch,
+  }
 }
 
 function matchRank(group: WorkspaceGroup, needle: string): number {
   return group.name.toLowerCase().startsWith(needle) ? 0 : 1
+}
+
+/** Keeps matching nodes and every ancestor needed to reach them. */
+function filterSessionTreeByTitle(
+  nodes: readonly WorkspaceSessionNode[],
+  needle: string,
+): WorkspaceSessionNode[] {
+  const filtered: WorkspaceSessionNode[] = []
+  for (const node of nodes) {
+    const children = filterSessionTreeByTitle(node.children, needle)
+    if (children.length > 0 || titleMatches(node.name, needle)) {
+      filtered.push({ ...node, children })
+    }
+  }
+  return filtered
+}
+
+function titleMatches(name: string, needle: string): boolean {
+  return name.toLowerCase().includes(needle)
+}
+
+/**
+ * Orders a sidebar view with pinned workspaces first and pinned sessions first among
+ * their siblings. Each partition keeps its original relative order, and pinned children
+ * stay beneath their parents. The input sections and session nodes are never mutated.
+ */
+export function pinWorkspaceGroups(
+  groups: readonly WorkspaceGroup[],
+  pinnedWorkspacePaths: ReadonlySet<string>,
+  pinnedSessionPaths: ReadonlySet<string>,
+): WorkspaceGroup[] {
+  if (pinnedWorkspacePaths.size === 0 && pinnedSessionPaths.size === 0) return [...groups]
+  const orderedGroups = stablePinnedFirst(groups, (group) => pinnedWorkspacePaths.has(group.path))
+  if (pinnedSessionPaths.size === 0) return orderedGroups
+  return orderedGroups.map((group) => ({
+    ...group,
+    sessionTree: pinSessionNodes(group.sessionTree, pinnedSessionPaths),
+  }))
+}
+
+function pinSessionNodes(
+  nodes: readonly WorkspaceSessionNode[],
+  pinnedSessionPaths: ReadonlySet<string>,
+): WorkspaceSessionNode[] {
+  return stablePinnedFirst(nodes, (node) => pinnedSessionPaths.has(node.sessionPath))
+    .map((node) => ({
+      ...node,
+      children: pinSessionNodes(node.children, pinnedSessionPaths),
+    }))
+}
+
+function stablePinnedFirst<T>(items: readonly T[], isPinned: (item: T) => boolean): T[] {
+  const pinned: T[] = []
+  const rest: T[] = []
+  for (const item of items) {
+    if (isPinned(item)) pinned.push(item)
+    else rest.push(item)
+  }
+  return [...pinned, ...rest]
 }
 
 /** Arranges sessions beneath a listed parent while retaining orphans as roots. */

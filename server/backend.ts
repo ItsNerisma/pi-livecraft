@@ -41,7 +41,7 @@ import {
   historyPage,
   snapshotUpdate,
 } from './session-snapshot.ts'
-import { readPiSessionTranscript } from './session-transcript.ts'
+import { readPiSessionTranscript, readPiSessionTranscriptUpdate } from './session-transcript.ts'
 import { sendSessionJson } from './http-encoding.ts'
 import { loadPromptTemplates, savePromptTemplate } from './prompt-templates.ts'
 import {
@@ -215,7 +215,18 @@ async function route(request: IncomingMessage, response: ServerResponse): Promis
   if (method === 'GET' && url.pathname === '/api/sessions/transcript') {
     const sessionPath = url.searchParams.get('path')
     if (!sessionPath) throw new HttpError(400, 'Session path is required')
-    await sendSessionJson(response, await readPiSessionTranscript(sessionPath))
+    const revision = request.headers['x-livecraft-transcript']
+    if (typeof revision !== 'string') {
+      await sendSessionJson(response, await readPiSessionTranscript(sessionPath))
+      return
+    }
+    const update = await readPiSessionTranscriptUpdate(sessionPath, revision)
+    if (update === 'unchanged') {
+      response.writeHead(204, { 'Cache-Control': 'no-store' })
+      response.end()
+      return
+    }
+    await sendSessionJson(response, update)
     return
   }
 

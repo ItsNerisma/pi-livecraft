@@ -117,10 +117,12 @@ test('windowed snapshots keep navigation and analytics, hydrating history and la
   assert.equal(initial.messages.length, source.messages.length)
   assert.ok(JSON.stringify(initial).length < 10_000)
   assert.equal(initial.messages.at(-1)?.deferredOutputLength, output.length)
-  assert.deepEqual(
-    analyzeSession(initial.messages, null, false),
-    analyzeSession(source.messages, null, false),
-  )
+  const { review: windowReview, ...windowMetrics } = analyzeSession(initial.messages, null, false)
+  const { review: fullReview, ...fullMetrics } = analyzeSession(source.messages, null, false)
+  assert.deepEqual(windowMetrics, fullMetrics)
+  assert.equal(windowReview.partial, true)
+  assert.equal(fullReview.partial, false)
+  assert.equal(fullReview.requests[0].filesRead[0].path, 'input')
   const controller = new AbortController()
   const revision = initial.revision!
   source.messages.push({ role: 'assistant', content: 'appended' })

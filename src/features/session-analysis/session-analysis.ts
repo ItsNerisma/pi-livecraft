@@ -11,12 +11,17 @@ import {
   toolContentText,
   toolResultInMessage,
   type ToolExecution,
+  type ToolResult,
 } from '../conversation/tool-protocol.ts'
+import {
+  buildSessionReview,
+  type ReviewBashExecutionSource,
+  type ReviewTarget,
+  type ReviewToolSource,
+  type SessionReview,
+} from './session-review.ts'
 
-export type SessionAnalysisTarget = { kind: 'message' | 'turn'; index: number } | {
-  kind: 'tool'
-  id: string
-}
+export type SessionAnalysisTarget = ReviewTarget | { kind: 'turn'; index: number }
 
 export interface AnalyzedTurn {
   messageIndex: number
@@ -79,6 +84,7 @@ export interface SessionAnalysis {
   contextPercent?: number
   tokens: MessageUsage
   tokensAvailable: boolean
+  review: SessionReview
 }
 
 interface AnalysisTelemetry {
@@ -114,8 +120,11 @@ export function analyzeSession(
     telemetry.toolExecutions?.map((execution) => [execution.id, execution]) ?? [],
   )
   const requests: MutableRequest[] = []
+  const reviewTools: ReviewToolSource[] = []
+  const reviewBashExecutions: ReviewBashExecutionSource[] = []
   const seenToolCallIds = new Set<string>()
   let currentRequest: MutableRequest | undefined
+  let observationSequence = 0
 
   messages.forEach((message, messageIndex) => {
     if (message.role === 'user') {
@@ -136,6 +145,22 @@ export function analyzeSession(
       return
     }
     if (!currentRequest) return
+
+    if (message.role === 'bashExecution') {
+      reviewBashExecutions.push({
+        sequence: observationSequence++,
+        requestMessageIndex: currentRequest.messageIndex,
+        messageIndex,
+        command: typeof message.command === 'string' && message.command.trim().length > 0
+          ? message.command
+          : undefined,
+        exitCode: typeof message.exitCode === 'number' && Number.isFinite(message.exitCode)
+          ? message.exitCode
+          : undefined,
+        cancelled: message.cancelled === true,
+      })
+      return
+    }
 
     if (message.role === 'assistant') {
       const usage = messageUsage(message)
@@ -159,6 +184,16 @@ export function analyzeSession(
           durationMs: telemetry.toolDurations?.get(call.id),
         }
         currentRequest.toolCalls.push(analyzedCall)
+        reviewTools.push({
+          sequence: observationSequence++,
+          requestMessageIndex: currentRequest.messageIndex,
+          id: call.id,
+          name: call.name,
+          args: call.args,
+          outcome: result === undefined ? 'pending' : result.isError ? 'failed' : 'completed',
+          exactDiff: hasExactDiff(result),
+          resultDeferred: result?.deferredOutputLength !== undefined,
+        })
         seenToolCallIds.add(call.id)
       }
       return
@@ -184,6 +219,20 @@ export function analyzeSession(
       durationMs: telemetry.toolDurations?.get(execution.id),
     }
     activeRequest.toolCalls.push(call)
+    reviewTools.push({
+      sequence: observationSequence++,
+      requestMessageIndex: activeRequest.messageIndex,
+      id: execution.id,
+      name: execution.name,
+      args: execution.args,
+      outcome: execution.result === undefined
+        ? 'pending'
+        : execution.result.isError
+        ? 'failed'
+        : 'completed',
+      exactDiff: hasExactDiff(execution.result),
+      resultDeferred: execution.result?.deferredOutputLength !== undefined,
+    })
     seenToolCallIds.add(execution.id)
   }
   if (activeRequest.messageIndex === -1 && activeRequest.toolCalls.length > 0)
@@ -215,8 +264,26 @@ export function analyzeSession(
   const statsTokens = statsUsage(stats)
   const tokens = statsTokens ?? parsedUsage
   const totalToolCalls = Math.max(stats?.toolCalls ?? 0, toolCalls.length)
+  const review = buildSessionReview(
+    requests.map((request, index) => ({
+      messageIndex: request.messageIndex,
+      number: index + 1,
+      title: request.title,
+      cost: request.cost,
+      costAvailable: request.modelCallCount > 0,
+      durationMs: request.durationMs,
+      modelCallCount: request.modelCallCount,
+      toolCallCount: request.toolCalls.length,
+      failedToolCalls: request.failedToolCalls,
+      complete: request.complete,
+    })),
+    reviewTools,
+    reviewBashExecutions,
+    totalToolCalls,
+  )
 
   return {
+    review,
     requests,
     turns,
     toolCalls,
@@ -479,6 +546,12 @@ function messageTitle(message: JsonObject): string {
     : ''
   const normalized = text.replace(/\s+/g, ' ').trim()
   return normalized.length > 90 ? `${normalized.slice(0, 89)}…` : normalized || 'Untitled request'
+}
+
+/** Reports whether Pi's recorded result details carry an exact diff for the call. */
+function hasExactDiff(result: ToolResult | undefined): boolean {
+  if (!result || !isObject(result.details)) return false
+  return typeof result.details.diff === 'string' && result.details.diff.trim().length > 0
 }
 
 function quantile(sortedValues: number[], proportion: number): number {

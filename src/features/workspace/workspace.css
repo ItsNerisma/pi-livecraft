@@ -401,7 +401,8 @@
   font-weight: 550;
   line-height: 1.45;
 }
-.workspace-section-new {
+.workspace-section-new,
+.workspace-section-pin {
   display: grid;
   flex: 0 0 auto;
   place-items: center;
@@ -420,22 +421,37 @@
     opacity 180ms ease,
     transform 180ms ease;
 }
-.workspace-section-new svg {
+.workspace-section-new svg,
+.workspace-section-pin svg {
   width: 14px;
   height: 14px;
 }
-.workspace-section-new:hover:not(:disabled) {
+.workspace-section-new:hover:not(:disabled),
+.workspace-section-pin:hover:not(:disabled) {
   background: var(--hover);
   color: var(--ink);
 }
-.workspace-section-new:focus-visible {
+.workspace-section-pin {
+  color: var(--subtle);
+}
+.workspace-section-pin[aria-pressed="true"] {
+  color: var(--accent);
+}
+.workspace-section-pin[aria-pressed="true"]:hover:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--accent-hover);
+}
+.workspace-section-new:focus-visible,
+.workspace-section-pin:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
-.workspace-section-new:active:not(:disabled) {
+.workspace-section-new:active:not(:disabled),
+.workspace-section-pin:active:not(:disabled) {
   transform: scale(0.94);
 }
-.workspace-section-new:disabled {
+.workspace-section-new:disabled,
+.workspace-section-pin:disabled {
   cursor: not-allowed;
   opacity: 0.5;
 }
@@ -626,6 +642,19 @@
   color: var(--accent);
   font-weight: 600;
 }
+.session-pin-mark {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  color: var(--accent);
+}
+.session-pin-mark svg {
+  width: 12px;
+  height: 12px;
+}
+.session-item.complete:not(.selected) .session-pin-mark {
+  color: var(--on-accent);
+}
 .session-time {
   flex: 0 0 auto;
   color: var(--subtle);
@@ -761,6 +790,17 @@
   line-height: 1.5;
   text-align: center;
 }
+.sidebar-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  border: 0;
+  padding: 0;
+  white-space: nowrap;
+}
 
 .session-list-loading {
   padding: 6px 10px;
@@ -822,7 +862,8 @@
 .mobile-drawer .workspace-section-toggle {
   min-height: 36px;
 }
-.mobile-drawer .workspace-section-new {
+.mobile-drawer .workspace-section-new,
+.mobile-drawer .workspace-section-pin {
   width: 36px;
   height: 36px;
 }
@@ -1117,6 +1158,7 @@
   .workspace-section-toggle,
   .workspace-section-toggle > svg,
   .workspace-section-new,
+  .workspace-section-pin,
   .new-session,
   .session-item,
   .session-tree-toggle,

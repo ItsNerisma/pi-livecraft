@@ -31,6 +31,16 @@ import { BashActionProvider } from './CodeBlock.tsx'
 import { bashOutput } from './bash-execution.ts'
 import { UserMessageRail } from './UserMessageRail.tsx'
 import { useHistoryWindow } from './useHistoryWindow.ts'
+import {
+  forgetReadingPosition,
+  matchesReadingAnchor,
+  readReadingPosition,
+  readingAnchorForMessage,
+  readingRestoreStart,
+  rememberReadingPosition,
+  visibleHistoryAnchor,
+  type ReadingAnchor,
+} from './reading-position.ts'
 import { isVisibleConversationMessage } from './message-display.ts'
 import { ToolCallCard } from './ToolCallCard.tsx'
 import { userMessageAnchors, type UserMessageAnchor } from './user-message-anchors.ts'
@@ -238,15 +248,26 @@ export function Conversation(
   )
   const conversationRef = useRef<HTMLDivElement>(null)
   const conversationContentRef = useRef<HTMLDivElement>(null)
+  const allMessagesRef = useRef(allMessages)
+  allMessagesRef.current = allMessages
   const prependAnchorRef = useRef<{ element: HTMLElement; top: number } | undefined>(undefined)
   const autoScrollRef = useRef(true)
   const previousScrollTopRef = useRef(0)
   const upwardScrollIntentUntilRef = useRef(0)
   /** Prevents onScroll from re-enabling auto-scroll during a navigation scroll. */
   const navigationInProgressRef = useRef(false)
+  const restoreTokenRef = useRef(0)
+  const restorePendingRef = useRef(false)
+  const insufficientAnchorDataRef = useRef(false)
   const [showScrollToBottom, setShowScrollToBottom] = useState(false)
   const [highlightedTarget, setHighlightedTarget] = useState<string>()
   const [navigation, setNavigation] = useState<ThreadNavigation>()
+  const [restoration, setRestoration] = useState<ReadingAnchor>()
+  const cancelRestoration = useCallback(() => {
+    restoreTokenRef.current += 1
+    restorePendingRef.current = false
+    setRestoration(undefined)
+  }, [])
 
   /** Preserves the reading position if the browser did not already anchor the prepend. */
   useLayoutEffect(() => {
@@ -278,19 +299,24 @@ export function Conversation(
     return () => observer.disconnect()
   }, [scrollToLiveBottom])
 
+  const handledScrollRequestRef = useRef(scrollToBottomRequest)
   useEffect(() => {
+    if (scrollToBottomRequest === handledScrollRequestRef.current) return
+    handledScrollRequestRef.current = scrollToBottomRequest
     if (scrollToBottomRequest > 0) resumeAutoScroll()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scrollToBottomRequest])
 
   /** Mounts only the missing range needed to reach a navigation target. */
   const navigateTo = useCallback((destination: ThreadNavigation, historyIndex?: number) => {
+    cancelRestoration()
+    forgetReadingPosition(sessionId)
     const from = Math.min(renderedHistoryStart, historyIndex ?? renderedHistoryStart)
     reveal(from, () => {
       setReadingFrom(from)
       setNavigation(destination)
     }, true)
-  }, [renderedHistoryStart, reveal])
+  }, [cancelRestoration, renderedHistoryStart, reveal, sessionId])
 
   const navigateToAnalysis = useEffectEvent((target: SessionAnalysisTarget) => {
     const historyIndex = target.kind === 'tool' ? toolHistoryIndexes.get(target.id) : target.index
@@ -306,6 +332,85 @@ export function Conversation(
       anchor.historyIndex,
     )
   }, [navigateTo])
+
+  /** Restores the reading position saved for this session, once per mount. */
+  useLayoutEffect(() => {
+    const conversation = conversationRef.current
+    const anchor = readReadingPosition(sessionId)
+    if (anchor && !navigationRequest) {
+      if (allMessagesRef.current.length === 0) {
+        // Keep the anchor while the thread has no data to validate it against.
+        insufficientAnchorDataRef.current = true
+      } else if (!matchesReadingAnchor(anchor, allMessagesRef.current)) {
+        forgetReadingPosition(sessionId)
+      } else {
+        const token = restoreTokenRef.current + 1
+        restoreTokenRef.current = token
+        restorePendingRef.current = true
+        autoScrollRef.current = false
+        setShowScrollToBottom(true)
+        const from = readingRestoreStart(anchor.index, renderedHistoryStart)
+        reveal(from, () => {
+          if (restoreTokenRef.current !== token) return
+          setReadingFrom(from)
+          setRestoration(anchor)
+        }, true)
+      }
+    }
+    return () => {
+      if (restorePendingRef.current || navigationInProgressRef.current) return
+      if (!autoScrollRef.current) {
+        const saved = conversation && readingAnchorFromDom(conversation, allMessagesRef.current)
+        if (saved) rememberReadingPosition(sessionId, saved)
+        else forgetReadingPosition(sessionId)
+        return
+      }
+      if (!insufficientAnchorDataRef.current) forgetReadingPosition(sessionId)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  /** Applies the restored anchor once its history entry is mounted. */
+  useLayoutEffect(() => {
+    if (!restoration) return
+    const conversation = conversationRef.current
+    const target = conversation?.querySelector<HTMLElement>(
+      `[data-message-index="${restoration.index}"]`,
+    )
+    if (!conversation || !target) {
+      restoreTokenRef.current += 1
+      restorePendingRef.current = false
+      setRestoration(undefined)
+      forgetReadingPosition(sessionId)
+      autoScrollRef.current = true
+      setReadingFrom(undefined)
+      setShowScrollToBottom(false)
+      if (conversation) {
+        conversation.scrollTop = conversation.scrollHeight
+        previousScrollTopRef.current = conversation.scrollTop
+      }
+      return
+    }
+    const currentOffset = target.getBoundingClientRect().top
+      - conversation.getBoundingClientRect().top
+    conversation.scrollTop += currentOffset - restoration.offset
+    previousScrollTopRef.current = conversation.scrollTop
+    restorePendingRef.current = false
+    setRestoration(undefined)
+  }, [renderedHistoryStart, restoration, sessionId])
+
+  const forkConversation = useMemo(
+    () =>
+      onFork
+        ? (entryId: string) => {
+          cancelRestoration()
+          cancel()
+          forgetReadingPosition(sessionId)
+          return onFork(entryId)
+        }
+        : undefined,
+    [cancel, cancelRestoration, onFork, sessionId],
+  )
 
   // Disable resize-driven live scrolling before revealing the mounted target.
   useLayoutEffect(() => {
@@ -412,6 +517,8 @@ export function Conversation(
         el.clientHeight,
       )
     ) return
+    cancelRestoration()
+    forgetReadingPosition(sessionId)
     cancel()
     autoScrollRef.current = true
     setReadingFrom(undefined)
@@ -443,6 +550,8 @@ export function Conversation(
 
   /** Resumes automatic scrolling and returns to the bottom of the conversation. */
   function resumeAutoScroll(): void {
+    cancelRestoration()
+    forgetReadingPosition(sessionId)
     cancel()
     autoScrollRef.current = true
     setReadingFrom(undefined)
@@ -518,7 +627,7 @@ export function Conversation(
                       />
                     )
                     : isVisibleConversationMessage(message) && (
-                      <MessageCard message={message} onError={onError} onFork={onFork} />
+                      <MessageCard message={message} onError={onError} onFork={forkConversation} />
                     )}
                   {calls.map((call) => {
                     const execution = executionsByCallId.get(call.id)
@@ -610,7 +719,7 @@ export function Conversation(
                           message={part.message}
                           streaming={entry.streaming}
                           onError={onError}
-                          onFork={onFork}
+                          onFork={forkConversation}
                         />
                       )
                       : null
@@ -753,6 +862,21 @@ export function Conversation(
 }
 
 export { ActivityIndicator } from './ActivityIndicator.tsx'
+
+function readingAnchorFromDom(
+  conversation: HTMLDivElement,
+  messages: readonly { role?: unknown; timestamp?: unknown }[],
+): ReadingAnchor | undefined {
+  const viewport = conversation.getBoundingClientRect()
+  const elements = [...conversation.querySelectorAll<HTMLElement>('[data-message-index]')]
+    .map((element) => {
+      const rect = element.getBoundingClientRect()
+      return { index: Number(element.dataset.messageIndex), top: rect.top, bottom: rect.bottom }
+    })
+  const visible = visibleHistoryAnchor(elements, viewport.top, viewport.bottom)
+  if (!visible) return undefined
+  return readingAnchorForMessage(messages, visible.index, visible.offset)
+}
 
 function navigationForTarget(target: SessionAnalysisTarget): ThreadNavigation {
   return target.kind === 'tool'

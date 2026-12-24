@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { SessionTranscript } from '../../../shared/types.ts'
+import type { VersionedSessionTranscript } from '../../../shared/session-transcript.ts'
 import { getSessionTranscript } from '../../api.ts'
 
 const activeRefreshIntervalMs = 500
@@ -8,7 +8,7 @@ const idleRefreshIntervalMs = 3000
 const activityWindowMs = 5000
 
 export interface SessionTranscriptState {
-  transcript: SessionTranscript | null
+  transcript: VersionedSessionTranscript | null
   error: Error | null
   /** True while the file recently grew, so the reader can see the run progressing. */
   active: boolean
@@ -18,20 +18,22 @@ export interface SessionTranscriptState {
  * Follows a session file while it is being written.
  *
  * Polling, not the manager event stream: a delegated session is written by the
- * process that started the delegation, so no manager event announces it. A file
- * that just grew is polled quickly; an unchanged one backs off, and a hidden tab
- * stops asking until it is visible again.
+ * process that started the delegation, so no manager event announces it. Each
+ * read echoes the last revision so the backend can skip unchanged files or
+ * send only the appended messages. A file that just grew is polled quickly; an
+ * unchanged one backs off, and a hidden tab stops asking until it is visible
+ * again. Switching sessions or unmounting aborts the read in flight.
  */
 export function useSessionTranscript(sessionPath: string): SessionTranscriptState {
-  const [transcript, setTranscript] = useState<SessionTranscript | null>(null)
+  const [transcript, setTranscript] = useState<VersionedSessionTranscript | null>(null)
   const [error, setError] = useState<Error | null>(null)
   const [activity, setActivity] = useState<number | null>(null)
 
   useEffect(() => {
     let cancelled = false
     let timer: number | undefined
-    let inFlight = false
-    let updatedAt: number | undefined
+    let current: VersionedSessionTranscript | null = null
+    let controller: AbortController | undefined
     setTranscript(null)
     setError(null)
     setActivity(null)
@@ -43,24 +45,34 @@ export function useSessionTranscript(sessionPath: string): SessionTranscriptStat
     }
 
     async function poll(): Promise<void> {
-      if (cancelled || inFlight || document.hidden) return
-      inFlight = true
+      if (cancelled || controller || document.hidden) return
+      const nextController = new AbortController()
+      controller = nextController
       let grew = false
       try {
-        const next = await getSessionTranscript(sessionPath)
+        const next = await getSessionTranscript(sessionPath, {
+          previous: current ?? undefined,
+          signal: nextController.signal,
+        })
         if (cancelled) return
-        if (next.updatedAt !== updatedAt) {
-          if (updatedAt !== undefined) setActivity(Date.now())
-          grew = true
-          updatedAt = next.updatedAt
+        // An unchanged backend response repeats the revision; an older backend keeps
+        // returning a new object, so its unchanged file is recognized by updatedAt.
+        if (
+          current === null || next.revision !== current.revision
+          || next.updatedAt !== current.updatedAt
+        ) {
+          const updatedAtChanged = current === null || next.updatedAt !== current.updatedAt
+          if (current !== null && updatedAtChanged) setActivity(Date.now())
+          grew = updatedAtChanged
+          current = next
           setTranscript(next)
         }
         setError(null)
       } catch (cause) {
-        if (cancelled) return
+        if (cancelled || nextController.signal.aborted) return
         setError(cause instanceof Error ? cause : new Error(String(cause)))
       } finally {
-        inFlight = false
+        if (controller === nextController) controller = undefined
       }
       schedule(grew ? activeRefreshIntervalMs : idleRefreshIntervalMs)
     }
@@ -78,6 +90,7 @@ export function useSessionTranscript(sessionPath: string): SessionTranscriptStat
     void poll()
     return () => {
       cancelled = true
+      controller?.abort()
       window.clearTimeout(timer)
       document.removeEventListener('visibilitychange', handleVisibility)
     }

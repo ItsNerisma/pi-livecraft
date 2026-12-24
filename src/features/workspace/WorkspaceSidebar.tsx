@@ -2,6 +2,7 @@ import {
   memo,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -12,10 +13,25 @@ import { Tooltip } from '../../components/Tooltip.tsx'
 import type { RecentSession, SessionSummary } from '../../../shared/types.ts'
 import { delegatedSessionIndicator, sessionIndicator } from './session-indicator.ts'
 import { SessionStatusIndicator } from './SessionStatusIndicator.tsx'
+import {
+  maxPinnedSessions,
+  maxPinnedWorkspaces,
+  pinnedSessionsKey,
+  pinnedWorkspacesKey,
+  readPinnedIds,
+  sidebarPinStorage,
+  togglePinnedId,
+  writePinnedIds,
+} from './sidebar-pins.ts'
 import type { SessionActionTarget } from './sidebar-sessions.ts'
 import { SessionRenameDialog } from './SessionRenameDialog.tsx'
 import type { WorkspaceGroup, WorkspaceSessionNode } from './workspace-groups.ts'
-import { filterWorkspaceGroups, sessionTreeContains } from './workspace-groups.ts'
+import {
+  filterWorkspaceGroups,
+  pinWorkspaceGroups,
+  sessionTreeContains,
+  workspaceSectionView,
+} from './workspace-groups.ts'
 import {
   maxWorkspaceSidebarWidth,
   minWorkspaceSidebarWidth,
@@ -47,6 +63,7 @@ interface WorkspaceSidebarProps {
   onNewSession: () => void
   onOpenSession: (row: RecentSession) => Promise<void>
   onOpenSettings: () => void
+  onOpenPalette: () => void
   onReloadSession: (sessionId: string) => Promise<void>
   onRenameSession: (target: SessionActionTarget, name: string) => Promise<void>
   onToggleWorkspaceCollapsed: (path: string) => void
@@ -74,6 +91,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
   onNewSession,
   onOpenSession,
   onOpenSettings,
+  onOpenPalette,
   onReloadSession,
   onRenameSession,
   onToggleWorkspaceCollapsed,
@@ -87,6 +105,13 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
   const [contextMenuPosition, setContextMenuPosition] = useState({ left: 0, top: 0 })
   const [renameTarget, setRenameTarget] = useState<SessionActionTarget | null>(null)
   const [query, setQuery] = useState('')
+  const [announcement, setAnnouncement] = useState('')
+  const [pinnedWorkspacePaths, setPinnedWorkspacePaths] = useState<ReadonlySet<string>>(
+    () => readPinnedIds(sidebarPinStorage(), pinnedWorkspacesKey, maxPinnedWorkspaces),
+  )
+  const [pinnedSessionPaths, setPinnedSessionPaths] = useState<ReadonlySet<string>>(
+    () => readPinnedIds(sidebarPinStorage(), pinnedSessionsKey, maxPinnedSessions),
+  )
   const [expandedWorkspacePaths, setExpandedWorkspacePaths] = useState<ReadonlySet<string>>(
     () => new Set(),
   )
@@ -99,9 +124,33 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
   const contextMenuRef = useRef<HTMLDivElement>(null)
   const contextMenuTriggerRef = useRef<HTMLButtonElement>(null)
 
+  const filtering = query.trim().length > 0
+  // Pins and search only shape this rendered view; the application list stays untouched.
+  const arrangedGroups = useMemo(
+    () => pinWorkspaceGroups(groups, pinnedWorkspacePaths, pinnedSessionPaths),
+    [groups, pinnedSessionPaths, pinnedWorkspacePaths],
+  )
+  const visibleGroups = useMemo(
+    () => filterWorkspaceGroups(arrangedGroups, query),
+    [arrangedGroups, query],
+  )
+
   useEffect(() => {
     selectedSessionRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-  }, [groups, selectedId, expandedWorkspacePaths])
+  }, [arrangedGroups, query, selectedId, expandedWorkspacePaths])
+
+  useEffect(() => {
+    writePinnedIds(
+      sidebarPinStorage(),
+      pinnedWorkspacesKey,
+      pinnedWorkspacePaths,
+      maxPinnedWorkspaces,
+    )
+  }, [pinnedWorkspacePaths])
+
+  useEffect(() => {
+    writePinnedIds(sidebarPinStorage(), pinnedSessionsKey, pinnedSessionPaths, maxPinnedSessions)
+  }, [pinnedSessionPaths])
 
   useEffect(() => {
     if (mobile && !collapsed) collapseButtonRef.current?.focus()
@@ -113,7 +162,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
     if (!selectedId || selectedId === revealedSelectionIdRef.current) return
     const sessionPath = sessions.find((session) => session.id === selectedId)?.sessionPath
     const group = sessionPath
-      ? groups.find((candidate) =>
+      ? arrangedGroups.find((candidate) =>
         candidate.sessions.some((row) => row.sessionPath === sessionPath)
       )
       : undefined
@@ -125,7 +174,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
     setExpandedWorkspacePaths((current) =>
       current.has(group.path) ? current : new Set(current).add(group.path)
     )
-  }, [groups, selectedId, sessions])
+  }, [arrangedGroups, selectedId, sessions])
 
   useLayoutEffect(() => {
     if (!contextMenu || !contextMenuRef.current) return
@@ -238,6 +287,33 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
     )
   }
 
+  function clearSearch(): void {
+    setQuery('')
+  }
+
+  function handleSidebarKeyDown(event: ReactKeyboardEvent<HTMLElement>): void {
+    if (event.key !== 'Escape' || !query || contextMenu || renameTarget) return
+    if (event.defaultPrevented) return
+    event.preventDefault()
+    clearSearch()
+  }
+
+  function toggleWorkspacePin(path: string, name: string): void {
+    const pinned = pinnedWorkspacePaths.has(path)
+    setPinnedWorkspacePaths((current) => togglePinnedId(current, path, maxPinnedWorkspaces))
+    setAnnouncement(`${pinned ? 'Unpinned' : 'Pinned'} workspace ${name}`)
+  }
+
+  function toggleTargetSessionPin(): void {
+    const target = contextMenu?.target
+    const sessionPath = target?.sessionPath
+    if (!target || !sessionPath) return
+    const pinned = pinnedSessionPaths.has(sessionPath)
+    dismissContextMenu()
+    setPinnedSessionPaths((current) => togglePinnedId(current, sessionPath, maxPinnedSessions))
+    setAnnouncement(`${pinned ? 'Unpinned' : 'Pinned'} session ${target.name}`)
+  }
+
   async function createInWorkspace(path: string): Promise<void> {
     setCreatingInPath(path)
     try {
@@ -324,7 +400,9 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
   function renderSessionRow(
     recentSession: WorkspaceSessionNode,
     isSubSession = false,
+    revealChildren = false,
   ) {
+    const pinned = pinnedSessionPaths.has(recentSession.sessionPath)
     const activeSession = sessions.find((session) =>
       session.sessionPath === recentSession.sessionPath && session.status !== 'exited'
     )
@@ -350,9 +428,11 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
     }
 
     // Selecting a delegated session must not fold the group that holds it out of sight.
-    const childrenExpanded = sessionExpansionOverrides.get(recentSession.sessionPath)
-      ?? (revealedSessionPath !== undefined
-        && sessionTreeContains(recentSession, revealedSessionPath))
+    // A title search keeps every remaining branch open so matching descendants stay visible.
+    const childrenExpanded = revealChildren
+      || (sessionExpansionOverrides.get(recentSession.sessionPath)
+        ?? (revealedSessionPath !== undefined
+          && sessionTreeContains(recentSession, revealedSessionPath)))
     const childrenCollapsed = !childrenExpanded
     const childrenId = `sub-sessions-${recentSession.id}`
 
@@ -361,9 +441,9 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
         <div className='session-tree-row'>
           <Tooltip
             hint={mobile
-              ? 'Use the session actions button to rename, reload, or close it'
-              : 'Right-click to rename, reload, or close the session'}
-            label={`${recentSession.name}\n${
+              ? 'Use the session actions button to rename, pin, reload, or close it'
+              : 'Right-click to rename, pin, reload, or close the session'}
+            label={`${recentSession.name}${pinned ? ' (pinned)' : ''}\n${
               new Date(recentSession.updatedAt).toLocaleString('en-US')
             }`}
           >
@@ -385,6 +465,12 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
               <span className='session-item-copy'>
                 <strong>{sessionLabel}</strong>
               </span>
+              {pinned && (
+                <span aria-hidden='true' className='session-pin-mark'>
+                  <PinIcon pinned />
+                </span>
+              )}
+              {pinned && <span className='sidebar-visually-hidden'>Pinned</span>}
               {recentSession.updatedAt > 0 && (
                 <time
                   className='session-time'
@@ -432,7 +518,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
             id={childrenId}
             role='group'
           >
-            {recentSession.children.map((child) => renderSessionRow(child, true))}
+            {recentSession.children.map((child) => renderSessionRow(child, true, revealChildren))}
           </div>
         )}
       </div>
@@ -440,9 +526,6 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
   }
 
   const contextMenuSessionPath = contextMenu?.target.sessionPath
-  // Searching only narrows the list: a match keeps its collapse state and its small mode.
-  const filtering = query.trim().length > 0
-  const visibleGroups = filterWorkspaceGroups(groups, query)
 
   return (
     <aside
@@ -450,6 +533,7 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
       className={`sidebar${collapsed ? ' collapsed' : ''}${mobile ? ' mobile-drawer' : ''}`}
       id='session-sidebar'
       inert={mobile && collapsed}
+      onKeyDown={handleSidebarKeyDown}
     >
       <div className='sidebar-rail'>
         <Tooltip label='Expand session sidebar'>
@@ -508,13 +592,13 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
           <div className='workspace-search' role='search'>
             <SearchIcon />
             <input
-              aria-label='Search workspaces'
+              aria-label='Search workspaces and sessions'
               className='workspace-search-input'
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key !== 'Escape' || !query) return
                 event.preventDefault()
-                setQuery('')
+                clearSearch()
               }}
               placeholder='Search…'
               type='text'
@@ -523,9 +607,9 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
             {query && (
               <Tooltip label='Clear search'>
                 <button
-                  aria-label='Clear workspace search'
+                  aria-label='Clear search'
                   className='workspace-search-clear'
-                  onClick={() => setQuery('')}
+                  onClick={clearSearch}
                   type='button'
                 >
                   ✕
@@ -541,12 +625,14 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
           <p className='session-list-loading' role='status'>Loading sessions…</p>
         )}
         {visibleGroups.map((group, index) => {
-          const groupCollapsed = collapsedWorkspacePaths.has(group.path)
-          const expanded = expandedWorkspacePaths.has(group.path)
-          const hiddenSessionCount = group.sessionTree.length - visibleWorkspaceSessionCount
-          const visibleSessions = expanded
-            ? group.sessionTree
-            : group.sessionTree.slice(0, visibleWorkspaceSessionCount)
+          const {
+            collapsed: groupCollapsed,
+            expanded,
+            hiddenSessionCount,
+            revealChildren,
+            visibleSessions,
+          } = workspaceSectionView(group, collapsedWorkspacePaths, expandedWorkspacePaths)
+          const pinnedWorkspace = pinnedWorkspacePaths.has(group.path)
           const listId = `workspace-section-${index}`
           return (
             <section className='workspace-section' key={group.path}>
@@ -564,6 +650,17 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
                     <span className='workspace-section-count'>{group.sessions.length}</span>
                   </button>
                 </Tooltip>
+                <Tooltip label={pinnedWorkspace ? 'Unpin workspace' : 'Pin workspace'}>
+                  <button
+                    aria-label={`${pinnedWorkspace ? 'Unpin' : 'Pin'} workspace ${group.name}`}
+                    aria-pressed={pinnedWorkspace}
+                    className='workspace-section-pin'
+                    onClick={() => toggleWorkspacePin(group.path, group.name)}
+                    type='button'
+                  >
+                    <PinIcon pinned={pinnedWorkspace} />
+                  </button>
+                </Tooltip>
                 <Tooltip label={`New session in ${group.name}`}>
                   <button
                     aria-label={`New session in ${group.name}`}
@@ -578,7 +675,9 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
               </div>
               {!groupCollapsed && (
                 <div className='session-list' id={listId}>
-                  {visibleSessions.map((session) => renderSessionRow(session))}
+                  {visibleSessions.map((session) =>
+                    renderSessionRow(session, false, revealChildren)
+                  )}
                   {hiddenSessionCount > 0 && (
                     <button
                       aria-controls={listId}
@@ -605,10 +704,11 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
         )}
         {filtering && visibleGroups.length === 0 && (
           <p className='empty-sidebar' role='status'>
-            No workspace matches “{query.trim()}”.
+            No workspace or session matches “{query.trim()}”.
           </p>
         )}
       </nav>
+      <p aria-live='polite' className='sidebar-visually-hidden' role='status'>{announcement}</p>
       <div className='sidebar-footer'>
         <Tooltip label='Settings'>
           <button
@@ -624,6 +724,30 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
             <span>Settings</span>
           </button>
         </Tooltip>
+        <Tooltip label='Open command palette'>
+          <button
+            type='button'
+            aria-label='Open command palette'
+            className='settings-button'
+            onClick={() => {
+              onMobileClose()
+              onOpenPalette()
+            }}
+          >
+            <svg
+              aria-hidden='true'
+              viewBox='0 0 24 24'
+              fill='none'
+              stroke='currentColor'
+              strokeWidth='1.8'
+              strokeLinecap='round'
+              strokeLinejoin='round'
+            >
+              <rect x='2' y='4' width='20' height='16' rx='3' />
+              <path d='m6 9 3 3-3 3m6 0h5' />
+            </svg>
+          </button>
+        </Tooltip>
       </div>
       {contextMenu && (
         <div
@@ -636,6 +760,14 @@ export const WorkspaceSidebar = memo(function WorkspaceSidebar({
           <button autoFocus onClick={startRename} role='menuitem' type='button'>
             Rename…
           </button>
+          {contextMenuSessionPath && (
+            <button onClick={toggleTargetSessionPin} role='menuitem' type='button'>
+              {pinnedSessionPaths
+                  .has(contextMenuSessionPath)
+                ? 'Unpin session'
+                : 'Pin session'}
+            </button>
+          )}
           {contextMenu.target.sessionId && (
             <button onClick={() => void reloadTarget()} role='menuitem' type='button'>
               Reload session
@@ -698,6 +830,25 @@ function SidebarToggleIcon({ collapsed }: { collapsed: boolean }) {
     >
       <path d='M3 3v18' />
       <path d={collapsed ? 'm9 6 6 6-6 6' : 'm15 6-6 6 6 6'} />
+    </svg>
+  )
+}
+
+function PinIcon({ pinned }: { pinned: boolean }) {
+  return (
+    <svg
+      aria-hidden='true'
+      fill={pinned ? 'currentColor' : 'none'}
+      height='14'
+      stroke='currentColor'
+      strokeLinecap='round'
+      strokeLinejoin='round'
+      strokeWidth='1.75'
+      viewBox='0 0 24 24'
+      width='14'
+    >
+      <path d='M12 17v5' fill='none' />
+      <path d='M9 10.8a2 2 0 0 1-1.1 1.8l-1.8.9A2 2 0 0 0 5 15.2V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.8a2 2 0 0 0-1.1-1.7l-1.8-.9A2 2 0 0 1 15 10.8V7a1 1 0 0 1 1-1 1 1 0 0 0 0-2H8a1 1 0 0 0 0 2 1 1 0 0 1 1 1z' />
     </svg>
   )
 }

@@ -7,12 +7,19 @@ import type {
   SessionTranscript,
   SessionTranscriptMeta,
 } from '../shared/types.ts'
+import type { SessionTranscriptUpdate } from '../shared/session-transcript.ts'
 import { loadPiSession } from './pi-session-store.ts'
 import { activeSessionMessages } from './session-snapshot.ts'
+import {
+  sessionTranscriptUpdate,
+  type SessionTranscriptVersion,
+} from './session-transcript-update.ts'
 
 interface CachedTranscript {
   size: number
   modifiedAt: number
+  /** Device and inode of the file, so replacing it invalidates the cache and revisions. */
+  fileId: string
   messages: ConversationMessage[]
   meta: SessionTranscriptMeta
   /** The task the delegating call passed to its sub-agent; Pi writes it as the first prompt. */
@@ -36,6 +43,10 @@ const parentDelegations = new Map<string, ParentDelegations>()
 /** Per-child timestamp of the last parent lookup, bounding rescans while a run is unresolved. */
 const agentLookupAt = new Map<string, number>()
 const agentLookupIntervalMs = 5_000
+/** Bounds keep parsed conversations from accumulating for every session ever followed. */
+const maxCachedTranscripts = 8
+const maxParentDelegations = 16
+const maxAgentLookups = 512
 
 /**
  * Reads the active conversation from a Pi session file without starting Pi.
@@ -50,12 +61,24 @@ export async function readPiSessionTranscript(
   path: string,
   directory?: string,
 ): Promise<SessionTranscript> {
+  return (await readPiSessionTranscriptVersion(path, directory)).transcript
+}
+
+/** Reads a transcript together with the file identity its incremental revision binds to. */
+async function readPiSessionTranscriptVersion(
+  path: string,
+  directory?: string,
+): Promise<SessionTranscriptVersion> {
   const session = await loadPiSession(path, directory)
   const stats = await stat(session.sessionPath)
-  let cached = transcriptCache.get(session.sessionPath)
-  if (!cached || cached.size !== stats.size || cached.modifiedAt !== stats.mtimeMs) {
-    cached = await readTranscript(session.sessionPath, stats.size, stats.mtimeMs)
-    transcriptCache.set(session.sessionPath, cached)
+  const fileId = `${stats.dev}:${stats.ino}`
+  let cached = recall(transcriptCache, session.sessionPath)
+  if (
+    !cached || cached.size !== stats.size || cached.modifiedAt !== stats.mtimeMs
+    || cached.fileId !== fileId
+  ) {
+    cached = await readTranscript(session.sessionPath, stats.size, stats.mtimeMs, fileId)
+    remember(transcriptCache, session.sessionPath, cached, maxCachedTranscripts)
   }
   const agent = await delegatedAgent(
     session.sessionPath,
@@ -63,11 +86,23 @@ export async function readPiSessionTranscript(
     session.parentSessionPath,
   )
   return {
-    sessionPath: session.sessionPath,
-    updatedAt: stats.mtimeMs,
-    meta: agent ? { ...cached.meta, agent } : cached.meta,
-    messages: cached.messages,
+    fileId,
+    transcript: {
+      sessionPath: session.sessionPath,
+      updatedAt: stats.mtimeMs,
+      meta: agent ? { ...cached.meta, agent } : cached.meta,
+      messages: cached.messages,
+    },
   }
+}
+
+/** Resolves an opt-in transcript request to a suffix update, full replacement, or `unchanged`. */
+export async function readPiSessionTranscriptUpdate(
+  path: string,
+  revision: string,
+  directory?: string,
+): Promise<SessionTranscriptUpdate | 'unchanged'> {
+  return sessionTranscriptUpdate(await readPiSessionTranscriptVersion(path, directory), revision)
 }
 
 /** Replays entries like Pi does, ignoring records that are not valid JSON yet. */
@@ -95,6 +130,7 @@ async function readTranscript(
   path: string,
   size: number,
   modifiedAt: number,
+  fileId: string,
 ): Promise<CachedTranscript> {
   let text: string
   try {
@@ -106,6 +142,7 @@ async function readTranscript(
   return {
     size,
     modifiedAt,
+    fileId,
     messages: activeSessionMessages(entries, leafId),
     meta: transcriptMeta(entries),
     task: firstUserText(entries),
@@ -167,18 +204,18 @@ async function delegatedAgent(
   task: string | undefined,
   parentPath: string | undefined,
 ): Promise<string | undefined> {
-  const known = agentByChild.get(childPath)
+  const known = recall(agentByChild, childPath)
   if (known) return known
   if (!parentPath || !task) return undefined
-  const attemptedAt = agentLookupAt.get(childPath)
+  const attemptedAt = recall(agentLookupAt, childPath)
   if (attemptedAt !== undefined && Date.now() - attemptedAt < agentLookupIntervalMs)
     return undefined
-  agentLookupAt.set(childPath, Date.now())
+  remember(agentLookupAt, childPath, Date.now(), maxAgentLookups)
   const delegations = await readParentDelegations(parentPath)
   if (!delegations) return undefined
   const resolved = delegations.resolved.get(basename(childPath))
   if (resolved) {
-    agentByChild.set(childPath, resolved)
+    remember(agentByChild, childPath, resolved, maxAgentLookups)
     return resolved
   }
   // A run in progress has no result yet; the newest call with this task is its own.
@@ -195,7 +232,7 @@ async function readParentDelegations(path: string): Promise<ParentDelegations | 
   } catch {
     return undefined
   }
-  const cached = parentDelegations.get(path)
+  const cached = recall(parentDelegations, path)
   if (cached && cached.size === size && cached.modifiedAt === modifiedAt) return cached
 
   let text: string
@@ -246,6 +283,24 @@ async function readParentDelegations(path: string): Promise<ParentDelegations | 
       .filter(([id]) => !answered.has(id))
       .map(([id, call]) => ({ id, ...call })),
   }
-  parentDelegations.set(path, delegations)
+  remember(parentDelegations, path, delegations, maxParentDelegations)
   return delegations
+}
+
+/** Inserts a value and evicts the least recently used entry once the map exceeds its limit. */
+function remember<K, V>(map: Map<K, V>, key: K, value: V, limit: number): void {
+  map.delete(key)
+  map.set(key, value)
+  if (map.size <= limit) return
+  const oldest = map.keys().next().value
+  if (oldest !== undefined) map.delete(oldest)
+}
+
+/** Reads a cached value and marks it most recently used. */
+function recall<K, V>(map: Map<K, V>, key: K): V | undefined {
+  const value = map.get(key)
+  if (value === undefined) return undefined
+  map.delete(key)
+  map.set(key, value)
+  return value
 }

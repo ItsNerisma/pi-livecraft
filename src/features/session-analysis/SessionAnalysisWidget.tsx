@@ -10,9 +10,11 @@ import {
   type SessionAnalysisTarget,
   type ToolSummary,
 } from './session-analysis.ts'
+import { SessionReviewView } from './SessionReviewView.tsx'
 
 type ToolRanking = 'duration' | 'failure' | 'input' | 'output'
 type ToolUsageRanking = 'duration' | 'input' | 'output'
+type AnalysisView = 'metrics' | 'review'
 
 const INTERPRETATION_SYSTEM_PROMPT = [
   'Tu es un analyste de télémétrie qui hiérarchise les turns coûteux et l’activité des tools.',
@@ -38,6 +40,7 @@ export function SessionAnalysisWidget(
 ) {
   const [toolRanking, setToolRanking] = useState<ToolRanking>('input')
   const [toolUsageRanking, setToolUsageRanking] = useState<ToolUsageRanking>('output')
+  const [view, setView] = useState<AnalysisView>('metrics')
   const [interpretation, setInterpretation] = useState<string>()
   const [interpretationError, setInterpretationError] = useState<string>()
   const [interpreting, setInterpreting] = useState(false)
@@ -106,8 +109,18 @@ export function SessionAnalysisWidget(
     : 0
   const turnCostAvailable = analysis.turnCount > 0
 
+  if (view === 'review') {
+    return (
+      <div className='session-analysis'>
+        <AnalysisViewSwitch onChange={setView} view={view} />
+        <SessionReviewView onNavigate={onNavigate} review={analysis.review} sessionId={sessionId} />
+      </div>
+    )
+  }
+
   return (
     <div className='session-analysis'>
+      <AnalysisViewSwitch onChange={setView} view={view} />
       <dl className='analysis-summary'>
         <Metric
           label='Total cost'
@@ -367,6 +380,30 @@ function Metric(
     <div className={danger ? 'danger' : undefined}>
       <dt>{label}</dt>
       <dd>{value}</dd>
+    </div>
+  )
+}
+
+/** Switches between the metrics dashboard and the read-only activity review. */
+function AnalysisViewSwitch(
+  { onChange, view }: { onChange: (view: AnalysisView) => void; view: AnalysisView },
+) {
+  return (
+    <div aria-label='Analysis view' className='analysis-view-switch' role='group'>
+      <button
+        aria-pressed={view === 'metrics'}
+        onClick={() => onChange('metrics')}
+        type='button'
+      >
+        Metrics
+      </button>
+      <button
+        aria-pressed={view === 'review'}
+        onClick={() => onChange('review')}
+        type='button'
+      >
+        Review
+      </button>
     </div>
   )
 }

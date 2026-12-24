@@ -62,6 +62,14 @@ With `X-Livecraft-History: window`, a replacement snapshot returns a lightweight
 
 `server/http-encoding.ts` streams large snapshots, history pages, transcripts and recent-session lists through gzip when the browser accepts it. Small updates and the SSE stream stay uncompressed. The browser decodes the response before `src/api.ts` reconstructs the full snapshot and the runtime applies it. A backend that ignores the header continues to work through its full response.
 
+### Incremental session transcripts
+
+`GET /api/sessions/transcript?path=...` still returns a complete `SessionTranscript` without a request header. The follow pane opts into `SessionTranscriptUpdate` with `X-Livecraft-Transcript: initial`, then echoes the opaque `revision` from its last response. Responses are not HTTP-cacheable.
+
+The revision binds the backend run, the canonical session path, the file's device and inode, the message count, a SHA-256 digest of the serialized messages, and a digest of `updatedAt` and `meta`. When the echoed revision matches the current transcript, the backend answers `204` with no body: it neither rebuilds nor serializes the messages. A matching prefix digest returns only the suffix after `retainedMessages` with fresh `sessionPath`, `updatedAt`, `meta`, and `revision`. A changed branch, rewritten or rotated file, malformed or stale revision, or restarted backend returns `retainedMessages: 0` with the complete transcript. The backend keeps no per-client transcript state, bounds its parsed-file caches, and hashes messages with the snapshot protocol.
+
+`src/api.ts` rebuilds the full transcript from `retainedMessages` and `messages`, keeping retained message objects and their references. A backend that ignores the header returns a full transcript, which `getSessionTranscript` accepts unchanged. The follow hook passes an `AbortSignal` so switching sessions or unmounting cancels the read, and keeps the 500 ms poll after the file grew and the 3 s poll otherwise.
+
 ## Main flows
 
 1. The frontend calls a function from `src/api.ts`.

@@ -5,6 +5,7 @@ import {
   defaultShortcuts,
   lastAssistantText,
   migrateLegacyShortcut,
+  restoreShortcuts,
   rightWidgetCommandId,
   rightWidgetFromCommand,
   shortcutConflicts,
@@ -44,6 +45,14 @@ test('détecte les conflits de raccourcis', () => {
 test('les nouvelles commandes de productivité sont reconnues par le registre', () => {
   const ids = [
     'workspace-previous',
+    'find-session',
+    'session-activity',
+    'session-usage',
+    'performance-report',
+    'history-back',
+    'history-forward',
+    'save-layout',
+    'forget-layout',
     'focus-composer',
     'next-session',
     'previous-session',
@@ -59,11 +68,20 @@ test('les nouvelles commandes de productivité sont reconnues par le registre', 
 
 test('les nouveaux raccourcis par défaut sont définis', () => {
   assert.equal(defaultShortcuts['workspace-previous'], 'alt+&')
-  assert.equal(defaultShortcuts['focus-composer'], 'alt+2')
+  assert.equal(defaultShortcuts['focus-composer'], 'alt+i')
+  assert.equal(shortcutConflicts(defaultShortcuts).size, 0)
   assert.equal(defaultShortcuts['next-session'], 'alt+arrowright')
   assert.equal(defaultShortcuts['previous-session'], 'alt+arrowleft')
   assert.equal(defaultShortcuts['toggle-conversation-view'], undefined)
   assert.equal(defaultShortcuts['open-explorer'], 'alt+o')
+})
+
+test('migrates only the duplicated Alt+2 and leaves custom bindings usable', () => {
+  const legacy = { 'open-thinking': 'alt+2', 'focus-composer': 'alt+2' }
+  assert.equal(restoreShortcuts(legacy)['focus-composer'], 'alt+i')
+  assert.equal(restoreShortcuts({ ...legacy, 'open-thinking': 'alt+t' })['focus-composer'], 'alt+2')
+  assert.equal(restoreShortcuts({ ...legacy, 'open-terminal': 'alt+i' })['focus-composer'], '')
+  assert.equal(restoreShortcuts({ 'open-terminal': 'alt+p' })['find-session'], '')
 })
 
 test('extrait la dernière réponse assistant', () => {

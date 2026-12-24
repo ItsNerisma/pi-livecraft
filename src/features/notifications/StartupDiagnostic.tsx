@@ -6,7 +6,6 @@ export function StartupDiagnostic({ conversationReady }: { conversationReady: bo
   const [mountedAt, setMountedAt] = useState<number>()
   const [conversationAt, setConversationAt] = useState<number>()
   const [dismissed, setDismissed] = useState(false)
-  const [copyStatus, setCopyStatus] = useState('Copier')
   const [report, setReport] = useState('')
 
   useEffect(() => {
@@ -38,6 +37,12 @@ export function StartupDiagnostic({ conversationReady }: { conversationReady: bo
     }
   }, [conversationAt, dismissed, mountedAt])
 
+  if (dismissed || !report) return null
+  return <DiagnosticNotice report={report} onClose={() => setDismissed(true)} />
+}
+
+export function DiagnosticNotice({ report, onClose }: { report: string; onClose: () => void }) {
+  const [copyStatus, setCopyStatus] = useState('Copier')
   async function copy() {
     try {
       await navigator.clipboard.writeText(report)
@@ -48,16 +53,15 @@ export function StartupDiagnostic({ conversationReady }: { conversationReady: bo
   }
   useEffect(() => setCopyStatus('Copier'), [report])
 
-  if (dismissed || !report) return null
   return (
-    <aside className='toast startup-diagnostic' aria-label='Diagnostic de démarrage'>
+    <aside className='toast startup-diagnostic' aria-label={report.split('\n')[0]}>
       <div className='toast-message'>{report}</div>
       <button className='toast-action' type='button' onClick={copy}>{copyStatus}</button>
       <button
         className='toast-dismiss'
         type='button'
         aria-label='Fermer le diagnostic'
-        onClick={() => setDismissed(true)}
+        onClick={onClose}
       >
         ×
       </button>

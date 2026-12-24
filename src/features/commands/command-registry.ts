@@ -11,6 +11,14 @@ type CoreCommandId =
   | 'open-agent'
   | 'copy-last-response'
   | 'open-palette'
+  | 'find-session'
+  | 'session-activity'
+  | 'session-usage'
+  | 'performance-report'
+  | 'history-back'
+  | 'history-forward'
+  | 'save-layout'
+  | 'forget-layout'
   | 'open-settings'
   | 'open-terminal'
   | 'workspace-previous'
@@ -37,6 +45,14 @@ export const commandDefinitions: CommandDefinition[] = [
   { id: 'open-agent', label: 'Open agent picker' },
   { id: 'copy-last-response', label: 'Copy last response' },
   { id: 'open-palette', label: 'Open command palette' },
+  { id: 'find-session', label: 'Find a session or message' },
+  { id: 'session-activity', label: 'View session activity and pending questions' },
+  { id: 'session-usage', label: 'Compare sessions and view usage' },
+  { id: 'performance-report', label: 'View performance report' },
+  { id: 'history-back', label: 'Go back in session history' },
+  { id: 'history-forward', label: 'Go forward in session history' },
+  { id: 'save-layout', label: 'Save view and widgets for this workspace' },
+  { id: 'forget-layout', label: 'Forget saved workspace layout' },
   { id: 'open-settings', label: 'Open settings' },
   { id: 'open-terminal', label: 'Open terminal' },
   { id: 'workspace-previous', label: 'Switch to previous workspace' },
@@ -62,7 +78,10 @@ export const defaultShortcuts: Partial<Record<CommandId, string>> = {
   'open-settings': 'alt+s',
   'open-terminal': 'alt+t',
   'workspace-previous': 'alt+&',
-  'focus-composer': 'alt+2',
+  'focus-composer': 'alt+i',
+  'find-session': 'alt+p',
+  'history-back': 'alt+shift+arrowleft',
+  'history-forward': 'alt+shift+arrowright',
   'next-session': 'alt+arrowright',
   'previous-session': 'alt+arrowleft',
   'open-explorer': 'alt+o',
@@ -107,6 +126,24 @@ export function shortcutFromEvent(
 /** Replaces the former cross-platform modifier with the current platform's exact key. */
 export function migrateLegacyShortcut(shortcut: string, primaryModifier: 'ctrl' | 'meta'): string {
   return shortcut.replace(/^mod(?=\+|$)/, primaryModifier)
+}
+
+/** Older settings stored both defaults, even when only an unrelated command was edited. */
+export function restoreShortcuts(stored: Partial<Record<CommandId, string>>) {
+  const shortcuts = { ...defaultShortcuts, ...stored }
+  if (shortcuts['focus-composer'] === 'alt+2' && shortcuts['open-thinking'] === 'alt+2') {
+    shortcuts['focus-composer'] = defaultShortcuts['focus-composer']
+  }
+  for (const id of ['find-session', 'history-back', 'history-forward', 'focus-composer'] as const) {
+    const shortcut = shortcuts[id]
+    if (
+      shortcut && shortcut === defaultShortcuts[id]
+      && Object.entries(stored).some(([key, value]) => key !== id && value === shortcut)
+    ) {
+      shortcuts[id] = ''
+    }
+  }
+  return shortcuts
 }
 
 /** Returns conflicting shortcuts while ignoring commands without a shortcut. */

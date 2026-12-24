@@ -1,15 +1,13 @@
-.command-palette-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 10;
-  display: grid;
-  place-items: start center;
-  padding-top: 12vh;
+.command-palette::backdrop {
   background: rgb(0 0 0 / 24%);
   animation: command-palette-backdrop-in 160ms ease-out both;
 }
 .command-palette {
   width: min(560px, calc(100vw - 32px));
+  max-width: none;
+  margin: 12dvh auto auto;
+  padding: 0;
+  color: var(--ink);
   border: 1px solid var(--line-strong);
   border-radius: 12px;
   background: var(--surface);
@@ -36,7 +34,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .command-palette-backdrop,
+  .command-palette::backdrop,
   .command-palette {
     animation: none;
   }
@@ -52,7 +50,7 @@
   font-size: 16px;
 }
 .command-palette-list {
-  max-height: 360px;
+  max-height: min(360px, calc(82dvh - 60px));
   overflow: auto;
   padding: 6px;
 }
@@ -67,13 +65,39 @@
   background: transparent;
   color: var(--ink);
   text-align: left;
+  gap: 12px;
+  transition: background 180ms ease;
 }
-.command-palette-list button:hover, .command-palette-list button:focus-visible {
+.command-palette-list button span {
+  min-width: 0;
+}
+.command-palette-list strong, .command-palette-list small {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.command-palette-list button:hover:not(:disabled),
+.command-palette-list button:focus-visible {
   background: var(--accent-soft);
-  outline: 0;
+}
+.command-palette-list button:focus-visible,
+.command-palette input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.command-palette-list button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+@media (prefers-reduced-motion: reduce) {
+  .command-palette-list button {
+    transition: none;
+  }
 }
 .command-palette-list button:disabled {
   opacity: 0.45;
+  cursor: not-allowed;
+  box-shadow: none;
 }
 .command-palette-list small {
   display: block;
@@ -83,6 +107,7 @@
 .command-palette-list kbd {
   color: var(--muted);
   font: 11px ui-monospace, monospace;
+  white-space: nowrap;
 }
 .command-palette-list p {
   padding: 14px;

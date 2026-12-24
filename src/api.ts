@@ -19,6 +19,15 @@ import type {
   TodoItem,
   WorkspaceFile,
 } from '../shared/types.ts'
+import {
+  initialSessionTranscriptRevision,
+  rebuildSessionTranscript,
+  sessionTranscriptHeader,
+} from '../shared/session-transcript.ts'
+import type {
+  SessionTranscriptUpdate,
+  VersionedSessionTranscript,
+} from '../shared/session-transcript.ts'
 import { isObject } from '../shared/is-object.ts'
 
 const managerEventNames: readonly ManagerEvent['event'][] = [
@@ -111,16 +120,49 @@ export async function listRecentSessions(): Promise<RecentSession[]> {
   return request<RecentSession[]>('/api/sessions/recent')
 }
 
+export interface SessionTranscriptRequest {
+  /** Search and usage scans discard the file immediately, so avoid computing a revision. */
+  oneShot?: boolean
+  /** Previous transcript; its revision lets the backend return a suffix or nothing. */
+  previous?: VersionedSessionTranscript
+  /** Aborts the read when the followed session changes or the pane unmounts. */
+  signal?: AbortSignal
+}
+
 /**
  * Reads a session file as a conversation without starting Pi.
  *
  * Used to follow a delegated session that another process is still writing,
- * where opening it would attach a second client to the same file.
+ * where opening it would attach a second client to the same file. Without
+ * `previous`, the result is always complete; older backends ignore the
+ * incremental header and still return a full transcript.
  */
-export async function getSessionTranscript(sessionPath: string): Promise<SessionTranscript> {
-  return request<SessionTranscript>(
+export async function getSessionTranscript(
+  sessionPath: string,
+  options: SessionTranscriptRequest = {},
+): Promise<VersionedSessionTranscript> {
+  const { previous, signal } = options
+  const response = await fetch(
     `/api/sessions/transcript?path=${encodeURIComponent(sessionPath)}`,
+    {
+      signal,
+      headers: options.oneShot ? undefined : {
+        [sessionTranscriptHeader]: previous?.revision ?? initialSessionTranscriptRevision,
+      },
+    },
   )
+  if (response.status === 204) {
+    if (!previous?.revision) throw new Error('Session transcript is unchanged without a revision.')
+    return previous
+  }
+  const value: unknown = await response.json()
+  if (!response.ok) {
+    const message = isObject(value) && typeof value.error === 'string'
+      ? value.error
+      : `Request failed (${response.status})`
+    throw new Error(message)
+  }
+  return rebuildSessionTranscript(value as SessionTranscript | SessionTranscriptUpdate, previous)
 }
 
 export async function listDirectories(path: string): Promise<DirectoryListing> {

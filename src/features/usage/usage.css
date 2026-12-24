@@ -1,0 +1,454 @@
+.modal.usage-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(760px, 100%);
+  max-height: min(calc(100dvh - 40px), 780px);
+  padding: 0;
+  overflow: hidden;
+  border-radius: 14px;
+  outline: 0;
+}
+.usage-dialog-heading {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 15px 17px 13px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.usage-dialog-heading-copy {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+.usage-dialog-heading-copy span {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+.usage-dialog-heading-copy h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.3;
+}
+.usage-dialog-close {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 0;
+  background: transparent;
+  color: var(--muted);
+  transition: background 180ms ease, color 180ms ease, transform 120ms ease;
+}
+.usage-dialog-close:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  color: var(--ink);
+}
+.usage-dialog-close:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.usage-dialog-close:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.usage-dialog-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: max-content;
+  flex: 1 1 auto;
+  gap: 14px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 17px;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+.usage-dialog-actions {
+  flex: 0 0 auto;
+  margin-top: 0;
+  border-top: 1px solid var(--line);
+  padding: 11px 17px;
+  background: var(--surface);
+}
+.usage-intro {
+  display: grid;
+  gap: 10px;
+}
+.usage-intro p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.usage-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+.usage-error {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--danger);
+  font-size: 11px;
+  line-height: 1.45;
+}
+.usage-empty {
+  margin: 0;
+  border: 1px dashed var(--line-strong);
+  border-radius: 9px;
+  padding: 14px;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+.usage-dialog button.primary, .usage-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  border-radius: 8px;
+  padding: 0 12px;
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+  transition:
+    border-color 180ms ease,
+    background 180ms ease,
+    color 180ms ease,
+    transform 120ms ease;
+}
+.usage-dialog button.primary {
+  justify-self: start;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.usage-dialog button.primary:hover:not(:disabled) {
+  border-color: var(--accent-hover);
+  background: var(--accent-hover);
+}
+.usage-button {
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--ink);
+}
+.usage-button:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--ink) 30%, var(--canvas));
+  background: color-mix(in srgb, var(--ink) 5%, var(--surface));
+}
+.usage-dialog button.primary:focus-visible,
+.usage-button:focus-visible,
+.usage-periods button:focus-visible,
+.usage-failures summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.usage-dialog button.primary:active:not(:disabled),
+.usage-button:active:not(:disabled),
+.usage-periods button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.usage-dialog button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+  box-shadow: none;
+  transform: none;
+}
+.usage-progress {
+  display: grid;
+  gap: 7px;
+  padding: 4px 0;
+}
+.usage-progress-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.usage-progress-row span:last-child {
+  font-family: ui-monospace, monospace;
+  white-space: nowrap;
+}
+.usage-progress progress {
+  display: block;
+  width: 100%;
+  height: 6px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 4px;
+  background: var(--line);
+  accent-color: var(--accent);
+}
+.usage-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.usage-periods {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 2px;
+  background: var(--surface-raised);
+}
+.usage-periods button {
+  height: 24px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 0 9px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+  transition: background 180ms ease, color 180ms ease;
+}
+.usage-periods button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  color: var(--ink);
+}
+.usage-periods button[aria-pressed="true"],
+.usage-periods button[aria-pressed="true"]:hover:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--accent-hover);
+}
+.usage-report-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  color: var(--muted);
+  font-size: 10px;
+}
+.usage-report-meta span:last-child {
+  font-family: ui-monospace, monospace;
+}
+.usage-table-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+.usage-table, .usage-comparison-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 10px;
+}
+.usage-table th,
+.usage-table td,
+.usage-comparison-table th,
+.usage-comparison-table td {
+  padding: 7px 9px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.usage-comparison-table thead th {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.usage-table thead th, .usage-comparison-table thead th {
+  background: var(--surface-raised);
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.usage-table tbody th, .usage-comparison-table tbody th {
+  max-width: 230px;
+  overflow: hidden;
+  color: var(--ink);
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+.usage-table .usage-number, .usage-comparison-table .usage-number {
+  text-align: right;
+  font-family: ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+.usage-project-row th {
+  font-weight: 750;
+}
+.usage-model-row th {
+  padding-left: 22px;
+  color: var(--muted);
+  font-weight: 500;
+}
+.usage-model-row td {
+  color: var(--muted);
+}
+.usage-total-row th, .usage-total-row td {
+  border-top: 1px solid var(--line-strong);
+  border-bottom: 0;
+  background: var(--surface-raised);
+  font-weight: 750;
+}
+.usage-comparison {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.usage-comparison h3, .usage-limits h3 {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 750;
+}
+.usage-comparison-selects {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.usage-comparison-selects label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+}
+.usage-comparison-selects select {
+  width: 100%;
+  min-width: 0;
+  height: 30px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  padding: 0 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 11px;
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+.usage-comparison-selects select:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--ink) 30%, var(--canvas));
+}
+.usage-comparison-selects select:focus-visible {
+  outline: 0;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.usage-comparison-selects select:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+.usage-comparison-table tbody tr:last-child th,
+.usage-comparison-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.usage-limits {
+  display: grid;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.usage-limits ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 16px;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.45;
+}
+.usage-failures {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-raised);
+  font-size: 10px;
+}
+.usage-failures summary {
+  cursor: pointer;
+  padding: 8px 10px;
+  color: var(--ink);
+  font-weight: 650;
+  border-radius: 8px;
+}
+.usage-failures summary:hover {
+  color: var(--accent-hover);
+}
+.usage-failures ul {
+  gap: 5px;
+  padding: 0 10px 10px 26px;
+}
+.usage-failures li {
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+.usage-failures strong {
+  color: var(--ink);
+}
+.usage-failure-path {
+  display: block;
+  overflow-wrap: anywhere;
+  color: var(--subtle);
+  font: 9px ui-monospace, monospace;
+}
+@media (max-width: 700px) {
+  .usage-comparison-selects {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 480px) {
+  .modal-backdrop.usage-dialog-backdrop {
+    padding: 10px;
+  }
+  .modal.usage-dialog {
+    max-height: calc(100dvh - 20px);
+  }
+  .usage-dialog-heading {
+    padding: 13px 14px 11px;
+  }
+  .usage-dialog-body {
+    padding: 13px 14px;
+  }
+  .usage-dialog-actions {
+    padding: 10px 12px;
+  }
+  .usage-toolbar {
+    align-items: stretch;
+  }
+  .usage-periods {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .usage-periods button {
+    flex: 1 1 auto;
+  }
+  .usage-button {
+    width: 100%;
+  }
+  .usage-comparison-selects select {
+    height: 38px;
+    font-size: 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .usage-dialog button, .usage-dialog-close, .usage-comparison-selects select {
+    transition: none;
+  }
+  .usage-dialog button:active:not(:disabled),
+  .usage-dialog-close:active:not(:disabled) {
+    transform: none;
+  }
+}

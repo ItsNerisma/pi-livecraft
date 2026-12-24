@@ -13,6 +13,7 @@ import type { JsonObject, RecentSession, SessionSummary } from '../../../shared/
 import { promptSessionTitle } from '../composer/prompt-title.ts'
 import { nextActiveSessionId, type SessionActionTarget } from './sidebar-sessions.ts'
 import { delegatedSessionIndicator } from './session-indicator.ts'
+import { watchSessionHistory } from './session-watch.ts'
 import { defaultCollapsedWorkspacePaths, workspaceGroups } from './workspace-groups.ts'
 
 interface WorkspaceSessionsOptions {
@@ -20,7 +21,7 @@ interface WorkspaceSessionsOptions {
   onError: (cause: unknown) => void
   onInitialMessageSent: () => void
   onSessionsRefreshed: (sessions: SessionSummary[]) => void
-  onWorkspaceSelected: () => void
+  onWorkspaceSelected: (path: string, initial: boolean) => void
 }
 
 interface StartSessionOptions {
@@ -36,8 +37,6 @@ const COLLAPSED_WORKSPACES_KEY = 'pi-livecraft.collapsed-workspaces'
 const ACTIVE_WORKSPACE_KEY = 'pi-livecraft.active-workspace'
 const SELECTED_SESSION_KEY = 'pi-livecraft.selected-session'
 const MAX_COMPLETED_SESSIONS = 30
-/** Sidebar-only rescan cadence while a delegated run is still writing. */
-const delegatedSessionRefreshIntervalMs = 3000
 
 /**
  * Owns the workspace sections, their session lists, persistence, and session creation.
@@ -127,7 +126,7 @@ export function useWorkspaceSessions(
       setActiveWorkspacePath((current) => current === workspacePath ? current : workspacePath)
     }
     if (notifiedWorkspacePathRef.current === workspacePath) return
-    if (notifiedWorkspacePathRef.current !== null) onWorkspaceSelected()
+    onWorkspaceSelected(workspacePath, notifiedWorkspacePathRef.current === null)
     notifiedWorkspacePathRef.current = workspacePath
   }, [onWorkspaceSelected, workspacePath])
 
@@ -240,11 +239,7 @@ export function useWorkspaceSessions(
   )
   useEffect(() => {
     if (!watchingDelegatedSessions) return
-    const timer = window.setInterval(
-      () => void refreshRecentSessions(),
-      delegatedSessionRefreshIntervalMs,
-    )
-    return () => window.clearInterval(timer)
+    return watchSessionHistory(refreshRecentSessions, document)
   }, [refreshRecentSessions, watchingDelegatedSessions])
 
   /** Registers a workspace so it keeps a section even when it has no sessions left. */

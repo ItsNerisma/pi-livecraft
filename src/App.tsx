@@ -5,6 +5,8 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  lazy,
+  Suspense,
   type CSSProperties,
 } from 'react'
 import './App.css'
@@ -62,7 +64,8 @@ import {
   tabUnwatched,
 } from './features/notifications/tab-attention.ts'
 import { watchMobileUpdates } from './features/notifications/mobile-update.ts'
-import { StartupDiagnostic } from './features/notifications/StartupDiagnostic.tsx'
+import { DiagnosticNotice, StartupDiagnostic } from './features/notifications/StartupDiagnostic.tsx'
+import { performanceReport } from './features/notifications/performance-report.ts'
 import { ToastStack, type Toast } from './features/notifications/ToastStack.tsx'
 import { sessionActivity, type PiConnection } from './features/conversation/activity.ts'
 import { PromptQueue } from './features/composer/PromptQueue.tsx'
@@ -95,6 +98,10 @@ import { useMobileNavigation } from './features/workspace/mobile-navigation.ts'
 import { NewSessionDialog } from './features/workspace/NewSessionDialog.tsx'
 import { useWorkspaceSessions } from './features/workspace/useWorkspaceSessions.ts'
 import { WorkspaceSidebar } from './features/workspace/WorkspaceSidebar.tsx'
+import { SessionFinder } from './features/workspace/SessionFinder.tsx'
+import { sessionEntries } from './features/workspace/session-finder.ts'
+import { useSessionTrail } from './features/workspace/session-navigation.ts'
+import { readLayout, saveLayout } from './features/workspace/layout-profile.ts'
 import {
   clampWorkspaceSidebarWidth,
   readWorkspaceSidebarCollapsed,
@@ -106,6 +113,7 @@ import {
   defaultShortcuts,
   lastAssistantText,
   migrateLegacyShortcut,
+  restoreShortcuts,
   rightWidgetFromCommand,
   shortcutFromEvent,
   type CommandId,
@@ -134,6 +142,9 @@ import {
 } from './features/session-analysis/session-analysis.ts'
 import './features/commands/commands.css'
 
+const UsageDialog = lazy(async () => ({
+  default: (await import('./features/usage/UsageDialog.tsx')).UsageDialog,
+}))
 const emptyAgentOptions: string[] = []
 
 const gitRefreshDelayMs = 250
@@ -166,15 +177,9 @@ function App() {
     state: 'disconnected',
     canRestart: false,
   })
-  const [conversationView, setConversationView] = useState<ConversationView>(() => {
-    const stored = window.localStorage.getItem('pi-livecraft.conversation-view')
-    if (stored === 'detailed' || stored === 'simple-expanded') return 'detailed'
-    if (stored === 'semi-detailed') return 'semi-detailed'
-    if (stored === 'simple') return 'simple'
-    return window.localStorage.getItem('pi-livecraft.detailed-view') === 'false'
-      ? 'simple'
-      : 'detailed'
-  })
+  const [conversationView, setConversationView] = useState<ConversationView>(readConversationView)
+  const [hasLayout, setHasLayout] = useState(false)
+  const [finder, setFinder] = useState<'find-session' | 'session-activity' | null>(null)
   const [focusMode, setFocusMode] = useState(false)
 
   // Dialogs and notifications
@@ -214,6 +219,8 @@ function App() {
   const activeTheme = useMemo(() => resolveActiveTheme(themePreferences), [themePreferences])
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [usageOpen, setUsageOpen] = useState(false)
+  const [diagnostic, setDiagnostic] = useState('')
 
   // Transient UI requests and measurements
   type LoadingPhase = 'hidden' | 'entering' | 'visible' | 'exiting'
@@ -230,7 +237,7 @@ function App() {
   const [clearingQueue, setClearingQueue] = useState(false)
   const [scrollToBottomRequest, setScrollToBottomRequest] = useState(0)
   const [conversationNavigation, setConversationNavigation] = useState<
-    { id: number; target: SessionAnalysisTarget }
+    { id: number; sessionId: string; target: SessionAnalysisTarget }
   >()
   /** Delegated session followed from its file instead of an opened Pi session. */
   const [followedSession, setFollowedSession] = useState<RecentSession | null>(null)
@@ -389,9 +396,12 @@ function App() {
       if (quotaRefreshAllowed(lastRefresh, true, now)) quotaAutoRefreshAtRef.current.delete(id)
     }
   }, [showToast])
-  const handleWorkspaceSelected = useCallback((): void => {
+  const handleWorkspaceSelected = useCallback((path: string, initial: boolean): void => {
     setGitSnapshot(null)
-    setOpenWidgets([])
+    const layout = readLayout(window.localStorage, path)
+    setHasLayout(!!layout)
+    setConversationView(layout?.view ?? readConversationView())
+    if (layout || !initial) setOpenWidgets(layout?.widgets ?? [])
     setFocusMode(false)
   }, [])
   const handleSessionDraft = useCallback((sessionId: string, message: string): void => {
@@ -475,6 +485,12 @@ function App() {
 
   // Selecting a session any other way leaves the followed file.
   useEffect(() => setFollowedSession(null), [selectedId])
+
+  const trail = useSessionTrail(
+    followedSession?.sessionPath ?? sessions.find(s => s.id === selectedId)?.sessionPath ?? '',
+    groups,
+    handleOpenSessionRow,
+  )
 
   // Browser tab attention
   /** Whether the session on screen settled while nobody was watching the tab. */
@@ -587,10 +603,11 @@ function App() {
 
   const showWidgets = useCallback((widgets: RightWidget[]) => {
     // Keep the existing single-widget preference: restore the most recently opened section.
-    window.localStorage.setItem('pi-livecraft.right-sidebar-widget', widgets[0] ?? 'none')
+    if (!hasLayout)
+      window.localStorage.setItem('pi-livecraft.right-sidebar-widget', widgets[0] ?? 'none')
     setOpenWidgets(widgets)
     setFocusMode(false)
-  }, [])
+  }, [hasLayout])
   const openRightWidget = useCallback((widget: RightWidget) => {
     showWidgets([widget])
     if (mobile) setPanel('widgets')
@@ -984,6 +1001,8 @@ function App() {
   const selectedSession = sessions.find((session) => session.id === selectedId)
   const goal = snapshot.goal
   const goalAvailable = goalCommandAvailable(snapshot.commands)
+  const agentAvailable = !!selectedId && snapshotSessionId === selectedId && !followedSession
+    && snapshot.commands.some(command => command.name === 'agent')
   const goalArmed = goalArmedSessionIds.has(selectedId)
   const goalMode = goal !== null || goalArmed
   const goalLocked = goal !== null
@@ -1066,10 +1085,9 @@ function App() {
     (agent: string) => activateAgent(selectedId, agent),
     [activateAgent, selectedId],
   )
-  const requestAgentOptions = useCallback(() => fetchAgentOptions(selectedId), [
-    fetchAgentOptions,
-    selectedId,
-  ])
+  const requestAgentOptions = useCallback(() => {
+    if (agentAvailable) fetchAgentOptions(selectedId)
+  }, [agentAvailable, fetchAgentOptions, selectedId])
   const openDictationSetup = useCallback(() => setDictationSetupOpen(true), [])
   /** Executes a composer command and synchronizes capabilities affected by it. */
   const handleComposerCommand = useCallback(async (command: JsonObject) => {
@@ -1276,6 +1294,45 @@ function App() {
       setCommandPaletteOpen(true)
       return
     }
+    if (id === 'session-usage') {
+      setUsageOpen(true)
+      return
+    }
+    if (id === 'performance-report') {
+      setDiagnostic(
+        performanceReport(
+          sessions,
+          performance.getEntriesByType('resource') as PerformanceResourceTiming[],
+          window.location.origin,
+        ),
+      )
+      return
+    }
+    if (id === 'find-session' || id === 'session-activity') {
+      setFinder(id)
+      return
+    }
+    if (id === 'history-back' || id === 'history-forward') {
+      if (!creatingSession)
+        void trail.move(id === 'history-back' ? -1 : 1)?.catch(handleWorkspaceError)
+      return
+    }
+    if (id === 'save-layout' || id === 'forget-layout') {
+      if (!workspacePath || followedSession) return
+      try {
+        const save = id === 'save-layout'
+        saveLayout(
+          window.localStorage,
+          workspacePath,
+          save ? { view: conversationView, widgets: openWidgets } : undefined,
+        )
+        setHasLayout(save)
+        showToast('notice', save ? 'Workspace layout saved.' : 'Saved layout removed.')
+      } catch (cause) {
+        handleWorkspaceError(cause)
+      }
+      return
+    }
     if (id === 'open-settings') {
       setSettingsOpen(true)
       return
@@ -1301,6 +1358,7 @@ function App() {
       return
     }
     if (id === 'open-agent' || id === 'open-model' || id === 'open-thinking') {
+      if (id === 'open-agent' && !agentAvailable) return
       setRequestedSelect(id === 'open-agent' ? 'agent' : id === 'open-model' ? 'model' : 'thinking')
       return
     }
@@ -1332,7 +1390,7 @@ function App() {
     if (id === 'toggle-conversation-view') {
       setConversationView((current) => {
         const next = nextConversationView(current)
-        window.localStorage.setItem('pi-livecraft.conversation-view', next)
+        if (!hasLayout) window.localStorage.setItem('pi-livecraft.conversation-view', next)
         return next
       })
       return
@@ -1343,6 +1401,15 @@ function App() {
     }
   }, [
     activatePreviousWorkspace,
+    agentAvailable,
+    conversationView,
+    creatingSession,
+    followedSession,
+    handleWorkspaceError,
+    hasLayout,
+    openWidgets,
+    sessions,
+    trail,
     gitSnapshot?.repository,
     openRightWidget,
     selectSiblingSession,
@@ -1358,36 +1425,48 @@ function App() {
   const paletteCommands: PaletteCommand[] = useMemo(() => {
     const selectedIndex = selectedRowIndex
     const rowCount = activeWorkspaceRows.length
-    return commandDefinitions.map((definition) => {
-      const rightWidget = rightWidgetFromCommand(definition.id)
-      const unavailableWidget = (rightWidget === 'analysis' && !analysisAvailable)
-        || (rightWidget === 'git' && !gitSnapshot?.repository)
-      return {
-        ...definition,
-        shortcut: shortcuts[definition.id],
-        disabled: unavailableWidget
-          || ([
-              'send',
-              'abort',
-              'open-thinking',
-              'open-model',
-              'open-agent',
-              'copy-last-response',
-            ] as CommandId[])
-              .includes(definition.id) && !selectedSession
-          || (definition.id === 'abort' && selectedSession?.status !== 'running')
-          || (definition.id === 'workspace-previous'
-            && (!workspacePath
-              || !groups.some((group) =>
-                group.path !== workspacePath && group.sessions.length > 0
-              )))
-          || (definition.id === 'next-session' && selectedIndex >= rowCount - 1)
-          || (definition.id === 'previous-session' && selectedIndex <= 0),
-        onExecute: () => executeCommand(definition.id),
-      }
-    })
+    return commandDefinitions
+      .filter(definition => definition.id !== 'open-agent' || agentAvailable)
+      .map((definition) => {
+        const rightWidget = rightWidgetFromCommand(definition.id)
+        const unavailableWidget = (rightWidget === 'analysis' && !analysisAvailable)
+          || (rightWidget === 'git' && !gitSnapshot?.repository)
+        return {
+          ...definition,
+          shortcut: shortcuts[definition.id],
+          disabled: unavailableWidget
+            || (definition.id === 'history-back' && (creatingSession || !trail.back))
+            || (definition.id === 'history-forward' && (creatingSession || !trail.forward))
+            || ((definition.id === 'save-layout' || definition.id === 'forget-layout')
+              && (!workspacePath || !!followedSession))
+            || (definition.id === 'forget-layout' && !hasLayout)
+            || ([
+                'send',
+                'abort',
+                'open-thinking',
+                'open-model',
+                'open-agent',
+                'copy-last-response',
+              ] as CommandId[])
+                .includes(definition.id) && !selectedSession
+            || (definition.id === 'abort' && selectedSession?.status !== 'running')
+            || (definition.id === 'workspace-previous'
+              && (!workspacePath
+                || !groups.some((group) =>
+                  group.path !== workspacePath && group.sessions.length > 0
+                )))
+            || (definition.id === 'next-session' && selectedIndex >= rowCount - 1)
+            || (definition.id === 'previous-session' && selectedIndex <= 0),
+          onExecute: () => executeCommand(definition.id),
+        }
+      })
   }, [
     activeWorkspaceRows.length,
+    agentAvailable,
+    creatingSession,
+    followedSession,
+    hasLayout,
+    trail,
     executeCommand,
     gitSnapshot?.repository,
     groups,
@@ -1400,7 +1479,7 @@ function App() {
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent): void => {
-      if (event.defaultPrevented) return
+      if (event.defaultPrevented || commandPaletteOpen || finder || usageOpen) return
       const target = event.target
       if (
         target instanceof HTMLElement && (target
@@ -1423,16 +1502,21 @@ function App() {
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [commandPaletteOpen, dialog, executeCommand, settingsOpen, shortcuts])
+  }, [commandPaletteOpen, dialog, executeCommand, finder, settingsOpen, shortcuts, usageOpen])
 
   /** Positions the conversation on the element chosen from session analysis. */
   const navigateToAnalysisTarget = useCallback((target: SessionAnalysisTarget): void => {
     if (target.kind === 'tool' || target.kind === 'turn') {
       setConversationView('detailed')
-      window.localStorage.setItem('pi-livecraft.conversation-view', 'detailed')
+      if (!hasLayout) window.localStorage.setItem('pi-livecraft.conversation-view', 'detailed')
     }
-    setConversationNavigation((current) => ({ id: (current?.id ?? 0) + 1, target }))
-  }, [])
+    setConversationNavigation((current) => ({
+      id: (current?.id ?? 0) + 1,
+      sessionId: selectedId,
+      target,
+    }))
+  }, [hasLayout, selectedId])
+  useEffect(() => setConversationNavigation(undefined), [selectedId, followedSession])
 
   // Right sidebar composition
   /** Actions pinned to the right rail without an associated panel. */
@@ -1478,7 +1562,7 @@ function App() {
 
   function cycleConversationView() {
     const next = nextConversationView(conversationView)
-    window.localStorage.setItem('pi-livecraft.conversation-view', next)
+    if (!hasLayout) window.localStorage.setItem('pi-livecraft.conversation-view', next)
     setConversationView(next)
   }
 
@@ -1542,6 +1626,7 @@ function App() {
         onReloadSession={handleReloadSession}
         onError={handleWorkspaceError}
         onOpenSettings={openSettings}
+        onOpenPalette={() => setCommandPaletteOpen(true)}
         onRenameSession={renameManagedSession}
         onToggleWorkspaceCollapsed={toggleWorkspaceCollapsed}
         onResize={updateWorkspaceSidebarWidth}
@@ -1584,12 +1669,17 @@ function App() {
                   panelOpen={rightPanelVisible}
                   onViewChange={(view) => {
                     setConversationView(view)
-                    window.localStorage.setItem('pi-livecraft.conversation-view', view)
+                    if (!hasLayout)
+                      window.localStorage.setItem('pi-livecraft.conversation-view', view)
                   }}
                   onFocusToggle={() => setFocusMode(!focused)}
                   onPanelToggle={() =>
                     showWidgets(
-                      rightPanelVisible ? [] : [gitSnapshot?.repository ? 'git' : 'todo'],
+                      rightPanelVisible ? [] : [
+                        gitSnapshot?.repository
+                          ? 'git'
+                          : 'todo',
+                      ],
                     )}
                 />
               )}
@@ -1605,7 +1695,9 @@ function App() {
                     messages={snapshot.messages}
                     historyStart={snapshot.historyStart}
                     revision={snapshot.revision}
-                    navigationRequest={conversationNavigation}
+                    navigationRequest={conversationNavigation?.sessionId === selectedSession.id
+                      ? conversationNavigation
+                      : undefined}
                     onError={handleConversationError}
                     onFork={pendingBash ? undefined : handleForkConversation}
                     pendingBash={pendingBash}
@@ -1684,8 +1776,7 @@ function App() {
                       onDraftApplied={markComposerDraftApplied}
                       onCanRecallChange={setCanRecallPrompt}
                       clearingQueue={clearingQueue}
-                      showAgentSelector={snapshotSessionId !== selectedSession.id
-                        || snapshot.commands.some((command) => command.name === 'agent')}
+                      showAgentSelector={agentAvailable}
                       running={agentTurnRunning}
                       compacting={displayedActivity?.kind === 'compacting'}
                       goalAvailable={goalAvailable}
@@ -1701,7 +1792,9 @@ function App() {
                       onOpenDictationSetup={openDictationSetup}
                       onSavePrompt={handleSavePrompt}
                       onError={handleConversationError}
-                      requestedSelect={requestedSelect}
+                      requestedSelect={requestedSelect === 'agent' && !agentAvailable
+                        ? null
+                        : requestedSelect}
                       onSelectOpened={handleComposerSelectOpened}
                       submitRequest={submitRequest}
                     />
@@ -1864,6 +1957,33 @@ function App() {
           onClose={() => setCommandPaletteOpen(false)}
         />
       )}
+      {diagnostic && <DiagnosticNotice report={diagnostic} onClose={() => setDiagnostic('')} />}
+      {usageOpen && (
+        <Suspense fallback={null}>
+          <UsageDialog
+            sessions={groups.flatMap(group => group.sessions)}
+            onClose={() => setUsageOpen(false)}
+          />
+        </Suspense>
+      )}
+      {finder && (
+        <SessionFinder
+          activity={finder === 'session-activity'}
+          entries={sessionEntries(
+            groups,
+            sessions,
+            selectedId,
+            compactingSessionIds,
+            completedSessionIds,
+            finder === 'session-activity',
+          )}
+          onOpen={row => {
+            closePanel()
+            void handleOpenSessionRow(row).catch(handleWorkspaceError)
+          }}
+          onClose={() => setFinder(null)}
+        />
+      )}
       {settingsOpen && (
         <SettingsPanel
           definitions={commandDefinitions}
@@ -1925,12 +2045,19 @@ function readShortcuts(): Partial<Record<CommandId, string>> {
         && typeof shortcut === 'string'
       )
       .map(([key, shortcut]) => [key, migrateLegacyShortcut(shortcut as string, primaryModifier)])
-    return { ...defaultShortcuts, ...Object.fromEntries(stored) } as Partial<
-      Record<CommandId, string>
-    >
+    return restoreShortcuts(Object.fromEntries(stored))
   } catch {
     return defaultShortcuts
   }
+}
+
+function readConversationView(): ConversationView {
+  const stored = window.localStorage.getItem('pi-livecraft.conversation-view')
+  if (stored === 'detailed' || stored === 'simple-expanded') return 'detailed'
+  if (stored === 'semi-detailed' || stored === 'simple') return stored
+  return window.localStorage.getItem('pi-livecraft.detailed-view') === 'false'
+    ? 'simple'
+    : 'detailed'
 }
 
 function readTerminalCommand(): string {
