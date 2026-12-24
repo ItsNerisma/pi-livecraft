@@ -50,7 +50,7 @@ The first live snapshot and the mounted thread use the same boundary (`shared/hi
 
 `useHistoryWindow` fills missing slots before a prepend or jump. Scrolling near the top fetches one batch and anchors the viewport immediately before mounting it. A jump loads the missing range from its target forward. Returning to the bottom cancels a pending prepend. Loaded pages survive incremental appends because the first message retains its identity; a replacement branch or a session switch invalidates them.
 
-Large tool results (over 4096 serialized characters, except `update_plan`) arrive as plain text previews with the original output length. Expanding or copying the result fetches the complete message including details; a failed fetch leaves the preview available for retry. The full response is reused for that thread.
+Large tool results (over 4096 serialized characters, except `update_plan`) arrive as plain text previews with the original output length. In detailed view, successful `edit` calls stay expanded unless the reader collapses them. If Pi's numbered diff is deferred, the card shows the replacements from the call arguments instead of the success message. Reopening the collapsed preview or copying the result fetches the complete message including details; a failed fetch leaves the preview available for retry. The full response is reused for that thread.
 
 When a reader leaves a session with automatic scrolling paused, `reading-position.ts` keeps the first visible message's index, role, timestamp and offset in memory for up to 30 sessions. Returning to the same session restores that anchor if it still matches, loading older history if necessary. Explicit navigation takes priority. Returning to the bottom forgets the anchor.
 

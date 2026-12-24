@@ -14,6 +14,7 @@ import {
   provisionalToolName,
   toolCallPresentation,
   toolDataLength,
+  toolEditChanges,
   toolFilePath,
   toolLineCount,
   toolMarkdownPreview,
@@ -95,7 +96,9 @@ export const ToolCallCard = memo(function ToolCallCard({
   const filePath = toolName === 'read' || toolName === 'write' || toolName === 'edit'
     ? toolFilePath(args)
     : null
-  const [expanded, setExpanded] = useState(toolName === 'edit' && !loadOutput)
+  // Pi can identify an edit after the card mounts. Only persist an explicit user choice.
+  const [expansion, setExpanded] = useState<boolean>()
+  const expanded = expansion ?? (toolName === 'edit' && !semiDetailed)
   const [loadingOutput, setLoadingOutput] = useState(false)
   const [semiExpanded, setSemiExpanded] = useState(false)
   const [partialOutputExpanded, setPartialOutputExpanded] = useState(false)
@@ -158,6 +161,11 @@ export const ToolCallCard = memo(function ToolCallCard({
     ? resultDetails.diff
     : undefined
   const diffLines = useMemo(() => diff ? parseEditDiff(diff) : [], [diff])
+  // Large results omit Pi's numbered diff, but the call still contains the replacements.
+  const changes = expanded && hasResult && toolName === 'edit' && !contentError && !diffLines.length
+    ? toolEditChanges(args)
+    : []
+  const showDeferredPreview = loadOutput && !changes.length
   const added = diffLines.filter((line) => line.kind === 'added').length
   const removed = diffLines.filter((line) => line.kind === 'removed').length
   const preview = useMemo(
@@ -195,7 +203,7 @@ export const ToolCallCard = memo(function ToolCallCard({
   /** Expands the call from its header-only presentation or toggles its full result. */
   const activate = async () => {
     if (loadingOutput) return
-    if (loadOutput) {
+    if (showDeferredPreview) {
       setLoadingOutput(true)
       try {
         await loadOutput(id)
@@ -211,7 +219,7 @@ export const ToolCallCard = memo(function ToolCallCard({
       setSemiExpanded((isExpanded) => !isExpanded)
       return
     }
-    setExpanded((isExpanded) => loadOutput ? true : !isExpanded)
+    setExpanded(showDeferredPreview ? true : !expanded)
   }
 
   const showDetails = !semiDetailed || semiExpanded
@@ -232,7 +240,7 @@ export const ToolCallCard = memo(function ToolCallCard({
           aria-expanded={semiDetailed
             ? semiExpanded
             : hasResult
-            ? expanded && !loadOutput
+            ? expanded && !showDeferredPreview
             : undefined}
           className='tool-call-heading'
           aria-busy={loadingOutput || undefined}
@@ -408,7 +416,7 @@ export const ToolCallCard = memo(function ToolCallCard({
           )}
           {hasResult && (
             <div className={animateLiveChanges ? 'tool-call-result entering' : 'tool-call-result'}>
-              {loadOutput
+              {showDeferredPreview
                 ? (
                   <button
                     className='tool-call-preview'
@@ -429,7 +437,7 @@ export const ToolCallCard = memo(function ToolCallCard({
                     onCollapse={activate}
                     renderingCode={renderingCode}
                     diffLines={diffLines}
-                    showEditDiff={!contentError}
+                    changes={changes}
                   />
                 )
                 : (

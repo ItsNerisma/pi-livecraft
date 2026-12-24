@@ -17,7 +17,7 @@ import {
   type ReadContentDisplay,
   readStartingLineNumber,
   stripScripts,
-  toolEditChanges,
+  type ToolEditChange,
   toolFilePath,
 } from './tool-presentation.ts'
 
@@ -237,7 +237,7 @@ export function ToolCallContent({
   onCollapse,
   renderingCode,
   diffLines,
-  showEditDiff,
+  changes,
 }: {
   call: { name: string; args: unknown }
   content: string
@@ -245,7 +245,7 @@ export function ToolCallContent({
   onCollapse: () => void
   renderingCode: boolean
   diffLines: EditDiffLine[]
-  showEditDiff: boolean
+  changes: ToolEditChange[]
 }) {
   if (renderingCode)
     return (
@@ -254,7 +254,6 @@ export function ToolCallContent({
       </section>
     )
 
-  const changes = showEditDiff && call.name === 'edit' ? toolEditChanges(call.args) : []
   if (diffLines.length > 0 || changes.length > 0)
     return (
       <ToolCallEditDiff
