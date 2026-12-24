@@ -33,6 +33,7 @@ import {
   applyToolExecutionUpdate,
   interruptToolCallGeneration,
   pendingHistoryExecutions,
+  startToolExecution,
   toolCallInUpdate,
   toolExecutionUpdateInEvent,
   type ToolResult,
@@ -259,10 +260,7 @@ export function useConversationRuntime(
       ) {
         const { args, toolCallId: id, toolName: name } = event
         toolStartedAtRef.current.set(id, performance.now())
-        stream.updateTools((current) => [
-          ...current.filter((execution) => execution.id !== id),
-          { id, name, args, status: 'running' },
-        ])
+        stream.updateTools(current => startToolExecution(current, { id, name, args }))
       }
       if (
         event.type === 'tool_execution_end' && typeof event.toolCallId === 'string' && typeof event
@@ -286,7 +284,9 @@ export function useConversationRuntime(
         }
         stream.updateTools((current) =>
           current.map((execution) =>
-            execution.id === id ? { ...execution, partialResult: undefined, result } : execution
+            execution.id === id
+              ? { ...execution, rawArguments: undefined, partialResult: undefined, result }
+              : execution
           )
         )
         if (event.toolName === updatePlanToolName && !result.isError) {

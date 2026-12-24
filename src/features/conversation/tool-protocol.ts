@@ -184,6 +184,15 @@ export function toolExecutionUpdateInEvent(event: JsonObject): ToolExecutionUpda
   }
 }
 
+/** Keep the streamed preview in place while Pi starts the call with its final arguments. */
+export function startToolExecution(executions: ToolExecution[], call: ToolCall): ToolExecution[] {
+  const previous = executions.find(execution => execution.id === call.id)
+  return [
+    ...executions.filter(execution => execution.id !== call.id),
+    { ...call, status: 'running', rawArguments: previous?.rawArguments },
+  ]
+}
+
 /** Replaces the matching execution's partial result without touching executions that are already settled. */
 export function applyToolExecutionUpdate(
   executions: ToolExecution[],

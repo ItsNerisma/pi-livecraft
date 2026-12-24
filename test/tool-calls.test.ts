@@ -11,6 +11,7 @@ import {
   interruptToolCallGeneration,
   isToolCallPending,
   pendingHistoryExecutions,
+  startToolExecution,
   toolCallInUpdate,
   toolCallsInMessage,
   toolContentText,
@@ -159,6 +160,27 @@ test('accepts delta-only tool calls before execution starts', () => {
   assert.equal(executions[0]?.status, 'generating')
   assert.equal(executions[0]?.rawArguments, '{"path":"src/App.tsx"}')
   assert.deepEqual(executions[0]?.args, { path: 'src/App.tsx' })
+})
+
+test('keeps the streamed preview through the draft ID change and execution start', () => {
+  const rawArguments = '{ "path": "src/App.tsx" }'
+  const draft = applyToolCallUpdate([], {
+    call: { id: '', name: '', args: {} },
+    contentIndex: 0,
+    delta: rawArguments,
+    phase: 'delta',
+  }, 'draft')
+  const call = { id: 'read-1', name: 'read', args: { path: 'src/App.tsx' } }
+  const ready = applyToolCallUpdate(
+    draft,
+    { call, contentIndex: 0, delta: '', phase: 'end' },
+    'unused',
+  )
+  assert.equal(ready[0]?.rawArguments, rawArguments)
+  const running = startToolExecution(ready, call)
+  assert.deepEqual(running, [{ ...call, status: 'running', rawArguments }])
+  const parallel = startToolExecution(running, { ...call, id: 'read-2' })
+  assert.equal(parallel[1]?.rawArguments, undefined)
 })
 
 test('accumulates arguments and preserves interrupted generations', () => {

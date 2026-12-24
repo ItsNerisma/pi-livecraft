@@ -181,7 +181,10 @@ export const ToolCallCard = memo(function ToolCallCard({
         : toolTextPreview(content),
     [content, display.kind, toolName],
   )
-  const streamingArgs = streaming || interrupted ? streamingArguments ?? input : undefined
+  // Keep the preview until there is something to replace it, not just an execution start.
+  const showArguments = pending && !partialOutput
+    && (streaming || interrupted || streamingArguments !== undefined)
+  const streamingArgs = showArguments ? streamingArguments ?? input : undefined
   const streamingTruncated = Boolean(streamingArgs && streamingArgs.length > maxPreviewChars)
   const streamingPreviewText = streamingArgs && streamingArgs.length > maxPreviewChars
     ? `${streamingArgs.slice(0, maxPreviewChars)}…`
@@ -222,7 +225,7 @@ export const ToolCallCard = memo(function ToolCallCard({
   }
 
   const showDetails = !semiDetailed || semiExpanded
-  const hasBody = streaming || interrupted || hasResult || Boolean(partialOutput)
+  const hasBody = showArguments || hasResult || Boolean(partialOutput)
 
   return (
     <article
@@ -357,7 +360,7 @@ export const ToolCallCard = memo(function ToolCallCard({
         inert={!showDetails}
       >
         <div>
-          {(streaming || interrupted) && (
+          {showArguments && (
             <>
               {argsExpanded
                 ? (
@@ -414,7 +417,7 @@ export const ToolCallCard = memo(function ToolCallCard({
             </>
           )}
           {hasResult && (
-            <div className={animateLiveChanges ? 'tool-call-result entering' : 'tool-call-result'}>
+            <div className='tool-call-result'>
               {showDeferredPreview
                 ? (
                   <button
