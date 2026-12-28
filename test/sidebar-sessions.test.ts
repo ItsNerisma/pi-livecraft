@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { RecentSession, SessionSummary } from '../shared/types.ts'
-import { nextActiveSessionId } from '../src/features/workspace/sidebar-sessions.ts'
+import {
+  nextActiveSessionId,
+  preferredSessionName,
+} from '../src/features/workspace/sidebar-sessions.ts'
 import { workspaceGroups } from '../src/features/workspace/workspace-groups.ts'
 
 function row(id: string, updatedAt: number, cwd = '/workspace'): RecentSession {
@@ -54,4 +57,11 @@ test('sélectionne la première session active quand la session fermée est inco
   const [group] = workspaceGroups(rows, [], [], [])
 
   assert.equal(nextActiveSessionId('missing', group, sessions), 'first')
+})
+
+test('ne remplace jamais un titre live par le nom provisoire de la liste', () => {
+  assert.equal(preferredSessionName('Mon titre', 'New session'), 'Mon titre')
+  assert.equal(preferredSessionName('Mon titre', undefined), 'Mon titre')
+  assert.equal(preferredSessionName('New session', 'Titre du fichier'), 'Titre du fichier')
+  assert.equal(preferredSessionName('Ancien titre', 'Titre renommé'), 'Titre renommé')
 })

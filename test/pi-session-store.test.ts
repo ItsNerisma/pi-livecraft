@@ -251,6 +251,106 @@ test('rereads a session whose name changed after it was listed', async () => {
   assert.equal(renamed.name, 'Renamed')
 })
 
+test('finds a title and first prompt behind large early entries in a long session', async () => {
+  const { directory, workspace } = await fixture()
+  await writeFile(
+    join(directory, 'agent.jsonl'),
+    [
+      headerEntry('agent', workspace),
+      // Agent system prompts easily exceed the head budget, pushing the first user message,
+      // the title and their session_info entry far past the first 64 KiB of the file.
+      JSON.stringify({
+        type: 'custom',
+        customType: 'nerisma-agents/system-prompt',
+        data: { prompt: 'p'.repeat(100 * 1024) },
+      }),
+      JSON.stringify({ type: 'message', message: { role: 'user', content: 'first prompt' } }),
+      JSON.stringify({ type: 'session_info', name: 'Titre caché derrière le prompt système' }),
+      bigAssistantEntry(150 * 1024),
+      finalUserEntry('2026-07-19T11:00:00.000Z', 70 * 1024),
+    ]
+      .join('\n') + '\n',
+  )
+
+  const [session] = await listRecentPiSessions(directory)
+  assert.equal(session.name, 'Titre caché derrière le prompt système')
+  assert.equal(session.updatedAt, Date.parse('2026-07-19T11:00:00.000Z'))
+})
+
+test('keeps a rename that sits in the middle of a long session', async () => {
+  const { directory, workspace } = await fixture()
+  await writeFile(
+    join(directory, 'renamed.jsonl'),
+    [
+      headerEntry('renamed', workspace),
+      JSON.stringify({ type: 'session_info', name: 'Titre initial' }),
+      JSON.stringify({ type: 'message', message: { role: 'user', content: 'first prompt' } }),
+      bigAssistantEntry(150 * 1024),
+      JSON.stringify({ type: 'session_info', name: 'Titre renommé au milieu' }),
+      bigAssistantEntry(150 * 1024),
+      finalUserEntry('2026-07-19T11:00:00.000Z'),
+    ]
+      .join('\n') + '\n',
+  )
+
+  const [session] = await listRecentPiSessions(directory)
+  assert.equal(session.name, 'Titre renommé au milieu')
+})
+
+test('falls back to the first prompt of a long untitled session', async () => {
+  const { directory, workspace } = await fixture()
+  await writeFile(
+    join(directory, 'untitled.jsonl'),
+    [
+      headerEntry('untitled', workspace),
+      JSON.stringify({
+        type: 'custom',
+        customType: 'nerisma-agents/system-prompt',
+        data: { prompt: 'p'.repeat(100 * 1024) },
+      }),
+      JSON.stringify({
+        type: 'message',
+        message: { role: 'user', content: 'One two three four five six seven eight nine' },
+      }),
+      bigAssistantEntry(150 * 1024),
+      finalUserEntry('2026-07-19T11:00:00.000Z'),
+    ]
+      .join('\n') + '\n',
+  )
+
+  const [session] = await listRecentPiSessions(directory)
+  assert.equal(session.name, 'One two three four five six seven eight…')
+})
+
+function headerEntry(id: string, cwd: string): string {
+  return JSON.stringify({
+    type: 'session',
+    version: 3,
+    id,
+    timestamp: '2026-07-19T09:00:00.000Z',
+    cwd,
+  })
+}
+
+function bigAssistantEntry(size: number): string {
+  return JSON.stringify({
+    type: 'message',
+    timestamp: '2026-07-19T10:00:00.000Z',
+    message: { role: 'assistant', content: 'x'.repeat(size) },
+  })
+}
+
+function finalUserEntry(timestamp: string, size = 0): string {
+  return JSON.stringify({
+    type: 'message',
+    timestamp,
+    message: {
+      role: 'user',
+      content: size > 0 ? 'y'.repeat(size) : 'last prompt',
+    },
+  })
+}
+
 async function writeSession(
   path: string,
   cwd: string,

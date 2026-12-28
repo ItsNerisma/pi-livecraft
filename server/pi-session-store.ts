@@ -1,7 +1,9 @@
+import { createReadStream } from 'node:fs'
 import { open, readdir, readFile, realpath, stat } from 'node:fs/promises'
 import type { FileHandle } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute, join, relative, sep } from 'node:path'
+import { createInterface } from 'node:readline'
 import type { RecentSession } from '../shared/types.ts'
 import { isObject } from '../shared/is-object.ts'
 
@@ -155,55 +157,93 @@ async function readPiSession(
   return session
 }
 
-/** Reads a session's head and tail to build the summary the sidebar displays. */
+/** Builds the summary the sidebar displays from the whole history and the newest entries. */
 async function summarizePiSession(
   file: PiSessionFile,
   stats: FileStats,
 ): Promise<RecentSession | null> {
-  let lines: string[]
+  let index: SessionIndex
+  let tailLines: string[]
   try {
-    lines = await readSessionLines(file.canonicalPath, stats.size)
+    index = await readSessionIndex(file.canonicalPath, stats.size)
+    tailLines = index.hasMessage ? await readSessionTail(file.canonicalPath, stats.size) : []
   } catch {
     return null
   }
+  if (!index.hasMessage) return null
 
   const { header, cwd, canonicalPath } = file
-  let hasMessage = false
-  let name: string | undefined
-  let prompt: string | undefined
   let lastMessage: unknown
   let lastMessageAt: number | undefined
-  for (let index = 1; index < lines.length; index += 1) {
-    const value = parseLine(lines[index])
-    if (!value) continue
-    if (value.type === 'session_info' && typeof value.name === 'string' && value.name.trim()) {
-      name = value.name.trim()
-      continue
-    }
-    if (value.type !== 'message') continue
-    hasMessage = true
+  for (const line of tailLines) {
+    const value = parseLine(line)
+    if (value?.type !== 'message') continue
     lastMessage = value.message
     if (typeof value.timestamp === 'string') {
       const timestamp = Date.parse(value.timestamp)
       if (!Number.isNaN(timestamp) && (lastMessageAt === undefined || timestamp > lastMessageAt))
         lastMessageAt = timestamp
     }
-    if (prompt === undefined && isObject(value.message) && value.message.role === 'user') {
-      const content = textContent(value.message.content)
-      if (content && !content.startsWith('/')) prompt = shortenPrompt(content)
-    }
   }
-  if (!hasMessage) return null
   const createdAt = Date.parse(header.timestamp)
   return {
     id: header.id,
     cwd,
-    name: name || prompt || 'New session',
+    name: index.name || index.prompt || 'New session',
     sessionPath: canonicalPath,
     ...(header.parentSession ? { parentSessionPath: header.parentSession } : {}),
     pendingWork: hasPendingWork(lastMessage),
     updatedAt: lastMessageAt ?? (Number.isNaN(createdAt) ? stats.mtimeMs : createdAt),
   }
+}
+
+/** Title and first prompt of a session, wherever they sit in the file. */
+interface SessionIndex {
+  hasMessage: boolean
+  name?: string
+  prompt?: string
+}
+
+const ENTRY_PREFIX_BYTES = 512
+
+/**
+ * Streams a session file to find its latest `session_info` name and first non-command user
+ * prompt. Both can sit megabytes into the file: a renamed title follows the history that
+ * preceded it, and agent system-prompt entries push the first user message past any fixed
+ * read size. Only lines that can carry a title or a user message are parsed.
+ */
+async function readSessionIndex(path: string, size: number): Promise<SessionIndex> {
+  const index: SessionIndex = { hasMessage: false }
+  if (size <= 0) return index
+  const input = createReadStream(path, { encoding: 'utf8' })
+  const reader = createInterface({ input, crlfDelay: Infinity })
+  try {
+    for await (const line of reader) {
+      if (line.includes('session_info') && isEntryOfType(line, 'session_info')) {
+        const value = parseLine(line)
+        if (typeof value?.name === 'string' && value.name.trim()) index.name = value.name.trim()
+        continue
+      }
+      if (!isEntryOfType(line, 'message')) continue
+      index.hasMessage = true
+      if (index.prompt !== undefined) continue
+      if (!line.slice(0, ENTRY_PREFIX_BYTES).includes('"role"')) continue
+      const value = parseLine(line)
+      if (!isObject(value?.message) || value.message.role !== 'user') continue
+      const content = textContent(value.message.content)
+      if (content && !content.startsWith('/')) index.prompt = shortenPrompt(content)
+    }
+  } finally {
+    reader.close()
+    input.destroy()
+  }
+  return index
+}
+
+/** Pi serializes entries with their `type` first; checking a bounded prefix skips huge payloads. */
+function isEntryOfType(line: string, type: string): boolean {
+  const prefix = line.slice(0, ENTRY_PREFIX_BYTES)
+  return prefix.includes(`"type":"${type}"`) || prefix.includes(`"type": "${type}"`)
 }
 
 /**
@@ -267,23 +307,19 @@ async function readSessionHeader(canonicalPath: string): Promise<PiSessionFile |
   }
 }
 
-/** Reads only the head and the newest entries of a session file instead of its full history:
- *  the header, name, and first prompt live near the start, and the newest activity at the end.
- *  Gigabytes of middle history never need to be parsed to render the recent-session list.
+/** Reads the newest entries of a session file: activity and pending work live at the end.
  *  A single entry may itself be huge (tool outputs), so the end is scanned backward in chunks
  *  until a complete JSON line is found rather than assuming a fixed tail fits. */
-async function readSessionLines(path: string, size: number): Promise<string[]> {
+async function readSessionTail(path: string, size: number): Promise<string[]> {
   if (size <= HEAD_CHUNK_BYTES + TAIL_CHUNK_BYTES) return (await readFile(path, 'utf8')).split('\n')
   let handle: FileHandle | undefined
   try {
     handle = await open(path, 'r')
-    const head = Buffer.alloc(HEAD_CHUNK_BYTES)
-    const { bytesRead: headBytes } = await handle.read(head, 0, HEAD_CHUNK_BYTES, 0)
     let tail = ''
     let position = size
     let scanned = 0
-    while (position > HEAD_CHUNK_BYTES && scanned < TAIL_SCAN_BUDGET) {
-      const chunkSize = Math.min(TAIL_CHUNK_BYTES, position - HEAD_CHUNK_BYTES)
+    while (position > 0 && scanned < TAIL_SCAN_BUDGET) {
+      const chunkSize = Math.min(TAIL_CHUNK_BYTES, position)
       position -= chunkSize
       const chunk = Buffer.alloc(chunkSize)
       const { bytesRead } = await handle.read(chunk, 0, chunkSize, position)
@@ -293,7 +329,7 @@ async function readSessionLines(path: string, size: number): Promise<string[]> {
       // Inside a large tool result there is no new JSON line to parse until a record boundary.
       if ((bytes.includes(0x0a) || bytes[0] === 0x7b) && hasParseableLine(tail)) break
     }
-    return (head.subarray(0, headBytes).toString('utf8') + tail).split('\n')
+    return tail.split('\n')
   } finally {
     await handle?.close().catch(() => undefined)
   }

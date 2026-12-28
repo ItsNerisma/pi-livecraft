@@ -11,7 +11,11 @@ import {
 } from '../../api.ts'
 import type { JsonObject, RecentSession, SessionSummary } from '../../../shared/types.ts'
 import { promptSessionTitle } from '../composer/prompt-title.ts'
-import { nextActiveSessionId, type SessionActionTarget } from './sidebar-sessions.ts'
+import {
+  nextActiveSessionId,
+  preferredSessionName,
+  type SessionActionTarget,
+} from './sidebar-sessions.ts'
 import { delegatedSessionIndicator } from './session-indicator.ts'
 import { watchSessionHistory } from './session-watch.ts'
 import { defaultCollapsedWorkspacePaths, workspaceGroups } from './workspace-groups.ts'
@@ -170,8 +174,8 @@ export function useWorkspaceSessions(
       if (version !== refreshVersionRef.current) return
       const names = new Map(sessionsRef.current.map(session => [session.id, session.name]))
       setSessions(next.map(session => {
-        const name = names.get(session.id)
-        return name && name !== 'New session' ? { ...session, name } : session
+        const name = preferredSessionName(session.name, names.get(session.id))
+        return name === session.name ? session : { ...session, name }
       }))
       setSelectedId(current => next.some(session => session.id === current) ? current : '')
       onSessionsRefreshed(next)
@@ -200,8 +204,13 @@ export function useWorkspaceSessions(
     const recentNames = new Map(nextRecentSessions.map(row => [row.sessionPath, row.name]))
     setSessions(current =>
       current.map(session => {
-        const name = session.sessionPath && recentNames.get(session.sessionPath)
-        return name && name !== session.name ? { ...session, name } : session
+        const name = preferredSessionName(
+          session.name,
+          session.sessionPath
+            ? recentNames.get(session.sessionPath)
+            : undefined,
+        )
+        return name === session.name ? session : { ...session, name }
       })
     )
     setCompletedSessionIds((current) => {
