@@ -34,6 +34,9 @@ import {
   readComposerDraft,
   type MessageBehavior,
 } from './composer-utils.ts'
+import { ComposerAttachments } from './ComposerAttachments.tsx'
+import { completeFileReference, fileReferenceAt } from './file-reference.ts'
+import { useFileSuggestions, type ListEntries } from './useFileSuggestions.ts'
 import { AgentSelect } from './selects/AgentSelect.tsx'
 import { BehaviorSelect } from './selects/BehaviorSelect.tsx'
 import { ModelSelect } from './selects/ModelSelect.tsx'
@@ -75,6 +78,7 @@ export const Composer = memo(function Composer({
   onSend,
   onAbort,
   onImprovePrompt,
+  onListEntries,
   dictation,
   transcriptionStatus,
   onTranscribe,
@@ -115,6 +119,7 @@ export const Composer = memo(function Composer({
     isCommand: boolean,
   ) => Promise<void>
   onAbort: () => Promise<JsonObject>
+  onListEntries: ListEntries
   onImprovePrompt: (
     prompt: string,
     direction?: string,
@@ -175,9 +180,8 @@ export const Composer = memo(function Composer({
   const modelTriggerRef = useRef<HTMLButtonElement>(null)
   const thinkingTriggerRef = useRef<HTMLButtonElement>(null)
   const draftPersistTimerRef = useRef<number>(0)
-  const [slashOpen, setSlashOpen] = useState(false)
-  const [slashFilter, setSlashFilter] = useState('')
-  const [slashIndex, setSlashIndex] = useState(-1)
+  const [completionCaret, setCompletionCaret] = useState<number>()
+  const [completionIndex, setCompletionIndex] = useState(0)
   const [behavior, setBehavior] = useState<MessageBehavior>('steer')
   const [toolsOpen, setToolsOpen] = useState(false)
   const model = isObject(snapshot.state?.model) ? snapshot.state.model : null
@@ -277,7 +281,7 @@ export const Composer = memo(function Composer({
     return () => window.clearTimeout(timer)
   }, [dictating])
 
-  // Place the caret after an inserted transcript so continued typing follows the dictation.
+  // Restore the caret after React has applied the new draft to the textarea.
   useLayoutEffect(() => {
     const caret = pendingCaretRef.current
     if (caret === undefined) return
@@ -287,7 +291,7 @@ export const Composer = memo(function Composer({
     // A voice-only interaction should not summon the on-screen keyboard.
     if (!window.matchMedia('(pointer: coarse)').matches) textarea.focus()
     textarea.setSelectionRange(caret, caret)
-  }, [message])
+  }, [message, completionCaret])
 
   // Place the caret at the end when the browser restores focus on refresh.
   useLayoutEffect(() => {
@@ -318,33 +322,53 @@ export const Composer = memo(function Composer({
     }
   }, [persistDraft])
 
-  /** Available commands filtered by the text after the slash. */
-  const filteredCommands = allCommands.filter((command) =>
-    slashOpen && String(command.name).toLowerCase().includes(slashFilter.toLowerCase())
-  )
+  const reference = completionCaret === undefined
+    ? undefined
+    : fileReferenceAt(message, completionCaret)
+  const files = useFileSuggestions(session.cwd, reference, onListEntries)
+  const completions: { name: string; description?: string }[] = reference
+    ? files.names.map((name) => ({ name }))
+    : completionCaret === message.length && message.startsWith('/')
+    ? allCommands
+      .filter((command) =>
+        String(command.name).toLowerCase().includes(message.slice(1).toLowerCase())
+      )
+      .map((command) => ({
+        name: String(command.name),
+        description: typeof command.description === 'string' ? command.description : undefined,
+      }))
+    : []
+  const completionOpen = !!reference || completions.length > 0
+  const selectedIndex = Math.min(completionIndex, completions.length - 1)
+  const fileStatus = files.loading
+    ? 'Loading files…'
+    : files.failed
+    ? 'Could not list this directory'
+    : 'No matching files'
 
   useLayoutEffect(() => {
-    const selectedCommand = formRef.current?.querySelector<HTMLElement>(
+    const selectedOption = formRef.current?.querySelector<HTMLElement>(
       '.slash-commands [aria-selected="true"]',
     )
-    selectedCommand?.scrollIntoView({ block: 'nearest' })
-  }, [slashFilter, slashIndex])
+    selectedOption?.scrollIntoView({ block: 'nearest' })
+  }, [completionCaret, selectedIndex, completions.length])
 
   useEffect(() => {
-    if (!slashOpen) return
+    if (!completionOpen) return
     const handlePointerDown = (event: PointerEvent): void => {
       if (!(event.target instanceof Node)) return
       const dropdown = formRef.current?.querySelector<HTMLElement>('.slash-commands')
       if (dropdown?.contains(event.target)) return
-      setSlashOpen(false)
-      setSlashIndex(-1)
+      setCompletionCaret(undefined)
     }
     document.addEventListener('pointerdown', handlePointerDown)
     return () => document.removeEventListener('pointerdown', handlePointerDown)
-  }, [slashOpen])
+  }, [completionOpen])
 
   /** Updates the visible draft immediately and persists it on a debounce so typing never blocks on storage I/O. */
   const setDraftMessage = useCallback((nextMessage: string): void => {
+    setCompletionCaret(undefined)
+    setCompletionIndex(0)
     setMessage(nextMessage)
     messageRef.current = nextMessage
     window.clearTimeout(draftPersistTimerRef.current)
@@ -354,12 +378,17 @@ export const Composer = memo(function Composer({
     }, 400)
   }, [persistDraft])
 
-  /** Inserts the selected slash command into the textarea and closes the popover. */
-  const selectSlashCommand = useCallback((name: string): void => {
-    setDraftMessage(`/${name} `)
-    setSlashOpen(false)
-    setSlashIndex(-1)
-  }, [setDraftMessage])
+  function selectCompletion(name: string): void {
+    textareaRef.current?.focus()
+    if (!reference) {
+      setDraftMessage(`/${name} `)
+      return
+    }
+    const inserted = completeFileReference(message, reference, name)
+    pendingCaretRef.current = inserted.caret
+    setDraftMessage(inserted.text)
+    if (inserted.directory) setCompletionCaret(inserted.caret)
+  }
 
   /** Shows a template without persisting it, retaining the existing draft until a selection is made. */
   const previewPrompt = useCallback((prompt: PromptTemplate): void => {
@@ -530,8 +559,17 @@ export const Composer = memo(function Composer({
     ? 'Transcribing…'
     : 'Dictate with your voice'
 
-  /** Prepares pasted images locally to bound the HTTP body and context sent to the model. */
-  async function handlePaste(event: ReactClipboardEvent<HTMLTextAreaElement>): Promise<void> {
+  function startFileReference(): void {
+    const textarea = textareaRef.current
+    if (!textarea) return
+    const inserted = insertTranscript(message, '@', textarea.selectionStart, textarea.selectionEnd)
+    textarea.focus()
+    pendingCaretRef.current = inserted.caret
+    setDraftMessage(inserted.text)
+    setCompletionCaret(inserted.caret)
+  }
+
+  function handlePaste(event: ReactClipboardEvent<HTMLTextAreaElement>): void {
     const files = Array.from(event.clipboardData.files).filter((file) =>
       file.type.startsWith('image/')
     )
@@ -544,6 +582,12 @@ export const Composer = memo(function Composer({
         `${message.slice(0, selectionStart)}${pastedText}${message.slice(selectionEnd)}`,
       )
 
+    void addImages(files)
+  }
+
+  /** Prepare both picked and pasted images before allowing the draft to be sent. */
+  async function addImages(files: File[]): Promise<void> {
+    if (preparingImages || submitting) return
     const remaining = maxComposerImages - images.length
     if (remaining <= 0) {
       onError(`A message can contain at most ${maxComposerImages} images.`)
@@ -609,74 +653,90 @@ export const Composer = memo(function Composer({
           ))}
         </div>
       )}
-      {slashOpen && filteredCommands.length > 0 && (
-        <div className='slash-commands' role='listbox'>
-          {filteredCommands.map((command, index) => (
+      {completions.length > 0 && (
+        <div
+          aria-label={reference ? 'Workspace files' : 'Commands'}
+          className='slash-commands'
+          id='composer-completions'
+          role='listbox'
+        >
+          {completions.map(({ name, description }, index) => (
             <div
-              aria-selected={index === slashIndex}
-              className={`slash-command-item${index === slashIndex ? ' selected' : ''}`}
-              key={String(command.name)}
-              onClick={() => selectSlashCommand(String(command.name))}
+              aria-selected={index === selectedIndex}
+              className={`slash-command-item${index === selectedIndex ? ' selected' : ''}`}
+              id={`completion-${index}`}
+              key={name}
+              onClick={() => selectCompletion(name)}
               onMouseDown={(event) => event.preventDefault()}
               role='option'
+              title={reference ? reference.directory + name : undefined}
             >
-              <span className='slash-command-name'>/{String(command.name)}</span>
-              {typeof command.description === 'string' && (
-                <span className='slash-command-desc'>{command.description}</span>
-              )}
+              <span className='slash-command-name'>{reference ? name : `/${name}`}</span>
+              {description && <span className='slash-command-desc'>{description}</span>}
             </div>
           ))}
         </div>
       )}
+      {reference && !completions.length && (
+        <div className='slash-commands completion-status' role='status'>
+          {fileStatus}
+        </div>
+      )}
       <textarea
         aria-label='Message'
+        aria-autocomplete='list'
+        aria-controls={completions.length ? 'composer-completions' : undefined}
+        aria-activedescendant={completions.length ? `completion-${selectedIndex}` : undefined}
         disabled={submitting}
-        enterKeyHint='send'
-        onPaste={(event) => void handlePaste(event)}
+        enterKeyHint='enter'
+        onPaste={handlePaste}
         ref={textareaRef}
         value={message}
         onChange={(event) => {
-          const next = event.target.value
-          setDraftMessage(next)
-          if (next.startsWith('/') && allCommands.length > 0) {
-            setSlashOpen(true)
-            setSlashFilter(next.slice(1))
-            setSlashIndex(0)
-          } else {
-            setSlashOpen(false)
-          }
+          setDraftMessage(event.currentTarget.value)
+          setCompletionCaret(event.currentTarget.selectionStart)
+        }}
+        onSelect={(event) => {
+          const { selectionStart, selectionEnd } = event.currentTarget
+          if (selectionStart !== selectionEnd || selectionStart !== completionCaret)
+            setCompletionCaret(undefined)
         }}
         onKeyDown={(event) => {
-          if (slashOpen && filteredCommands.length > 0) {
-            if (event.key === 'Escape') {
+          if (event.nativeEvent.isComposing) return
+          if (
+            event.key === 'Enter'
+            && (event.shiftKey || window.matchMedia('(pointer: coarse)').matches)
+          ) return
+          if (completionOpen && event.key === 'Escape') {
+            event.preventDefault()
+            setCompletionCaret(undefined)
+            return
+          }
+          if (files.loading && event.key === 'Enter') {
+            event.preventDefault()
+            return
+          }
+          if (completions.length) {
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
               event.preventDefault()
-              setSlashOpen(false)
-              return
-            }
-            if (event.key === 'ArrowDown') {
-              event.preventDefault()
-              setSlashIndex((index) => Math.min(index + 1, filteredCommands.length - 1))
-              return
-            }
-            if (event.key === 'ArrowUp') {
-              event.preventDefault()
-              setSlashIndex((index) => Math.max(index - 1, 0))
+              const step = event.key === 'ArrowDown' ? 1 : -1
+              setCompletionIndex((index) =>
+                Math.max(0, Math.min(index + step, completions.length - 1))
+              )
               return
             }
             if (event.key === 'Enter' || event.key === 'Tab') {
               event.preventDefault()
-              const target = slashIndex >= 0 ? filteredCommands[slashIndex] : filteredCommands[0]
-              if (target) selectSlashCommand(String(target.name))
+              selectCompletion(completions[selectedIndex].name)
               return
             }
-            return
           }
-          if (event.key === 'Enter' && !event.shiftKey) {
+          if (event.key === 'Enter') {
             event.preventDefault()
             event.currentTarget.form?.requestSubmit()
           }
         }}
-        placeholder='Ask Pi…  / for commands'
+        placeholder='Ask Pi…  @ files, / commands'
         rows={2}
       />
       {suggestion && (
@@ -728,6 +788,12 @@ export const Composer = memo(function Composer({
       )}
       <div className='composer-footer'>
         <div className='composer-actions'>
+          <ComposerAttachments
+            disabled={submitting || previewingPrompt}
+            imagesDisabled={preparingImages || images.length >= maxComposerImages}
+            onImages={(files) => void addImages(files)}
+            onReference={startFileReference}
+          />
           <button
             aria-controls='composer-tools'
             aria-expanded={toolsOpen}
@@ -868,7 +934,7 @@ export const Composer = memo(function Composer({
                 </button>
               </Tooltip>
             )}
-            <Tooltip label={commandPending ? 'Run command (Enter)' : 'Send message (Enter)'}>
+            <Tooltip label={commandPending ? 'Run command' : 'Send message'}>
               <button
                 aria-label={commandPending ? 'Run command' : 'Send message'}
                 className={`icon-button send${commandPending ? ' command' : ''}`}

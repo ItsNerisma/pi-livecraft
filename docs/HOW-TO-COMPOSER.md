@@ -53,6 +53,7 @@ App.tsx  ──props──→  Composer.tsx  ──onSend / onCommand / onAbort�
 | `onCommand(command)` | Send any RPC command (`set_model`, `set_thinking_level`, …) |
 | `onSend(message, images, behavior, isCommand)` | Send a prompt with optional images, a delivery mode (`steer`, `interrupt`, `followUp`), and whether it is a command |
 | `onAbort()` | Stop generation |
+| `onListEntries(cwd, directory, signal)` | List names in one workspace directory for `@` completion |
 | `onImprovePrompt(prompt, direction)` | Rewrite the draft through an isolated prompt |
 | `dictation` | Voice-input preferences (`pi-livecraft.dictation`) owned by `App.tsx` |
 | `transcriptionStatus` | Backend whisper.cpp prerequisites, or `null` while unknown |
@@ -75,15 +76,16 @@ scrolls when a plan, question, and queued prompts compete with the form.
 
 The composer footer stays inside the composer: `.composer-footer` contains the action row
 `.composer-actions` and the status bar `.composer-info`. Inside the action row,
-`.composer-tools` holds the toolbar controls and `.composer-primary-actions` holds the
-delivery select (while running), dictation when enabled, and send/stop actions. `.composer-footer` is an
-inline-size container; container queries at 720, 530, 405, and 335 px adapt the action row,
+the paperclip stays visible beside the toolbar toggle. `.composer-tools` holds the toolbar
+controls and `.composer-primary-actions` holds the delivery select (while running), dictation
+when enabled, and send/stop actions. `.composer-footer` is an inline-size container;
+container queries at 720, 530, 465, 405, and 335 px adapt the action row,
 the status bar, and the delivery select as the sidebars narrow the composer.
 
 The toolbar lives inside `<div id="composer-tools" className="composer-tools">`. At
 720 px and below, `.composer-tools:not(.open)` hides every control except the Model select
 until the **Composer tools** button (`.composer-tools-toggle`, state `toolsOpen`) reveals
-them; at 405 px and below, a running delivery select hides the collapsed toolbar entirely.
+them; at 465 px and below, a running delivery select hides the collapsed toolbar entirely.
 Shortcuts that target a hidden select open the toolbar before focusing it. Each button
 inside the toolbar is a plain `<button>` or a `<Tooltip>` wrapper.
 
@@ -222,8 +224,8 @@ const displayValue = myValue === null ? '—' : `${myValue} tokens`
 The input textarea and submit handler are the core of the composer. Changes here are
 rare and high-impact — trace every caller of the modified handler before editing.
 
-- **Input:** `<textarea>` at the top of the JSX. Handles paste, slash-commands,
-  Enter-to-send, and character-by-character draft persistence.
+- **Input:** `<textarea>` at the top of the JSX. Handles paste, slash commands, `@` file
+  suggestions, and draft persistence. Enter sends on desktop but inserts a newline on touch devices.
 - **Send:** `submit()` builds the final message, clears the draft, calls `onSend`, and
   restores the draft on failure.
 - **Drafts:** persisted per session in `localStorage` under

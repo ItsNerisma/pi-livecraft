@@ -30,6 +30,7 @@ import {
   saveWorkspaceTodos,
 } from './features/todos/todo-store.ts'
 import {
+  listWorkspaceEntries,
   readWorkspaceFile,
   resolveWorkspaceFilePath,
   WorkspaceFileError,
@@ -280,6 +281,18 @@ async function route(request: IncomingMessage, response: ServerResponse): Promis
       200,
       await getGitFileDiff(cwd, path, url.searchParams.get('commit') ?? undefined),
     )
+    return
+  }
+
+  if (method === 'GET' && url.pathname === '/api/files/entries') {
+    const cwd = await resolveWorkingDirectory(url.searchParams.get('cwd') ?? '')
+    const directory = url.searchParams.get('directory') ?? ''
+    try {
+      sendJson(response, 200, await listWorkspaceEntries(cwd, directory))
+    } catch (error) {
+      if (error instanceof WorkspaceFileError) throw new HttpError(error.status, error.message)
+      throw error
+    }
     return
   }
 

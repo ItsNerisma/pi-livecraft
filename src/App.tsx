@@ -19,6 +19,7 @@ import {
   getGitSnapshot,
   getQuotas,
   improvePrompt,
+  listWorkspaceEntries,
   openExplorer,
   openTerminal,
   pushCommits,
@@ -1786,6 +1787,7 @@ function App() {
                       onSend={handleComposerSend}
                       onAbort={handleComposerAbort}
                       onImprovePrompt={handlePromptImprovement}
+                      onListEntries={listWorkspaceEntries}
                       dictation={dictation}
                       transcriptionStatus={transcriptionStatus}
                       onTranscribe={handleTranscription}

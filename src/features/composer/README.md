@@ -19,7 +19,9 @@ All data arrives through props. The Composer never calls the backend directly.
 | `Composer.tsx` | Form, textarea, images, slash-commands, send/stop, assembly |
 | `composer.css` | Composer layout, including the compact toolbar when the sidebars leave little room |
 | `PromptQueue.tsx` | Expandable steering and follow-up previews, with edit and cancel actions for a single confirmed local text prompt |
-| `composer-images.ts` | Image paste, resize, compress (`maxComposerImages` = 4) |
+| `ComposerAttachments.tsx` | Paperclip menu and native image picker |
+| `composer-images.ts` | Resize and compress picked or pasted images (`maxComposerImages` = 4) |
+| `file-reference.ts`, `useFileSuggestions.ts` | Recognize and complete `@` paths, loading only the current directory |
 | `composer-dictation.ts` | Microphone recording, `pi-livecraft.dictation` preferences |
 | `DictationSetupDialog.tsx` | Guided whisper.cpp setup: prerequisite checklist, copiable command, model download |
 | `composer-utils.ts` | Label/token formatting, command detection, compact-command fallback, prompt delivery mapping, draft loading, `isObject` |
@@ -36,11 +38,25 @@ All data arrives through props. The Composer never calls the backend directly.
 | `status-bar/SessionInfo.tsx` | Session name, cwd, active status dot |
 | `status-bar/SessionStats.tsx` | Cost and context usage with progress bar |
 
+## Keyboard and attachments
+
+On coarse-pointer devices, Enter inserts a newline, even with suggestions open. Tap a
+suggestion to accept it or the send button to submit. On desktop, Enter sends and
+Shift+Enter inserts a newline. With suggestions open, use the arrows and Enter or Tab
+to select, or Escape to dismiss.
+
+The paperclip offers **Reference workspace file** and **Attach images**. The first inserts
+`@` at the caret. Typing `@` after whitespace or at the start of the draft does the same.
+`onListEntries` lists one directory relative to the session cwd via `GET /api/files/entries`.
+Selecting a directory continues completion; selecting a file inserts text such as
+`@src/App.tsx` or `@"my docs/guide.md"`, not the file contents. Type a leading dot to
+include hidden names. The image picker shares the clipboard preview and compression flow.
+
 ## Internal state
 
-- `message`, `images` — the draft; persisted to `localStorage` per session
+- `message`, `images` — only the text persists to `localStorage` per session
   (`pi-livecraft.composer-draft.<sessionId>`).
-- `slashOpen`, `slashFilter`, `slashIndex` — slash-command popover.
+- `completionCaret`, `completionIndex` — shared by slash commands and file references.
 - `openSelect` — which dropdown (agent/model/thinking) is open.
 - `toolsOpen` — expands the compact toolbar. Delivery mode and send/stop stay in the main row; shortcuts reveal a hidden selector before opening it.
 - Goal mode delegates to the [`pi-goal`](https://github.com/Michaelliv/pi-goal) extension and stays hidden when it is not installed. The toggle arms the next message as `/goal <objective>`; the extension owns persistence, continuation, budgets, and completion. Livecraft reads the goal from the `pi-goal` state entries the extension persists on the active branch (`data.goal`), so a goal started from the Pi TUI also appears here, and a clear or completion shows immediately even when pi-goal cannot append its visible `pi-goal-event` message until a later turn. The banner shows the objective while the goal is active or paused, sends `/goal resume` or `/goal clear`, and disappears when the extension reports completion or clearing. The snapshot carries this state, so the selected conversation is re-read whenever pi-goal republishes its status bar.
@@ -50,7 +66,7 @@ All data arrives through props. The Composer never calls the backend directly.
 - `submitting` — prevents double-send while a command is being accepted. A `/compact`
   command is dispatched without holding it: Pi answers only when summarization ends, and the
   draft stays editable during the compaction.
-- `preparingImages` — blocks send while clipboard images are being converted.
+- `preparingImages` — blocks send while images are being converted.
 - `improving`, `improvePreset`, `suggestion` — isolated rewrite request and explicit comparison.
 - `previewingPrompt`, `savedPrompts`, `promptSave`, `savingPrompt` — prompt preview and save flow.
 - `dictating` — `idle`, `recording`, or `transcribing`; the microphone button and

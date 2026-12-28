@@ -8,7 +8,7 @@ export interface ComposerImage {
   mimeType: 'image/jpeg'
 }
 
-/** Reduces each pasted image below the HTTP limit while preserving useful model resolution. */
+/** Reduces each image below the HTTP limit while preserving useful model resolution. */
 export async function prepareComposerImage(file: File): Promise<ComposerImage | null> {
   const source = await loadImageSource(file)
   let width = Math.min(source.width, maxComposerImageDimension)
@@ -49,7 +49,7 @@ function loadImageSource(file: File): Promise<HTMLImageElement> {
     }
     image.onerror = () => {
       URL.revokeObjectURL(url)
-      reject(new Error('The pasted image cannot be read.'))
+      reject(new Error('The image cannot be read.'))
     }
     image.src = url
   })

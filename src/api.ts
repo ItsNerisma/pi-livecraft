@@ -199,6 +199,17 @@ export async function getGitFileDiff(
   )
 }
 
+/** Returns entry names, with a trailing slash for directories. */
+export function listWorkspaceEntries(
+  cwd: string,
+  directory: string,
+  signal: AbortSignal,
+): Promise<string[]> {
+  return request<string[]>(`/api/files/entries?${new URLSearchParams({ cwd, directory })}`, {
+    signal,
+  })
+}
+
 export async function getWorkspaceFile(cwd: string, path: string): Promise<WorkspaceFile> {
   return request<WorkspaceFile>(
     `/api/files?cwd=${encodeURIComponent(cwd)}&path=${encodeURIComponent(path)}`,
