@@ -105,8 +105,9 @@ test('myToolPresentation ignores invalid arguments', () => {
 
 Presentations describe the header and status only. Result formatting is chosen by
 `toolOutputDisplay()` in
-[`tool-presentation.ts`](/src/features/conversation/tool-presentation.ts): `read` and `write`
-use the file extension, `delegate` output renders as Markdown when Pi returned usable text,
+[`tool-presentation.ts`](/src/features/conversation/tool-presentation.ts). Pass the original
+result content, not just its text: `read` displays a supported image attachment when present.
+Otherwise `read` and `write` use the file extension, `delegate` output renders as Markdown when Pi returned usable text,
 and every other tool keeps the raw `<pre>` output. Error, empty, or non-text `delegate`
 results also stay raw.
 

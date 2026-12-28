@@ -4,7 +4,12 @@ import { isObject } from '../../../shared/is-object.ts'
 import { CopyButton } from './CopyButton.tsx'
 import { ForkButton } from './ForkButton.tsx'
 import { Markdown } from './Markdown.tsx'
-import { hasVisibleContent, messageText, reasoningTextForDisplay } from './message-display.ts'
+import {
+  hasVisibleContent,
+  isImageContent,
+  messageText,
+  reasoningTextForDisplay,
+} from './message-display.ts'
 import {
   formatClockTime,
   formatDuration,
@@ -216,10 +221,4 @@ function ReasoningBlock(
       </Markdown>
     </div>
   )
-}
-
-function isImageContent(value: unknown): value is JsonObject & { data: string; mimeType: string } {
-  return isObject(value) && value.type === 'image' && typeof value.data === 'string' && typeof value
-        .mimeType === 'string'
-    && /^image\/(?:gif|jpeg|png|webp)$/.test(value.mimeType)
 }

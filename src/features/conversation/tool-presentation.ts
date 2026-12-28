@@ -2,7 +2,8 @@ import { isObject } from '../../../shared/is-object.ts'
 import { intraLineDiff, type IntraLineSegment } from '../../../shared/text-diff.ts'
 import { toolCallPresentations } from './tool-call-presentations/index.ts'
 import { positiveInteger, type ToolCallPresentation } from './tool-call-presentations/shared.ts'
-import type { ToolCall } from './tool-protocol.ts'
+import { isImageContent, type ImageContent } from './message-display.ts'
+import { toolContentText, type ToolCall } from './tool-protocol.ts'
 
 export { truncateToolText } from './tool-call-presentations/shared.ts'
 
@@ -407,16 +408,20 @@ export function readStartingLineNumber(args: unknown): number {
   return positiveInteger(args.offset) ?? 1
 }
 
-/** Chooses the rendered format for tool results; only delegate results become Markdown. */
+/** A read can return an image alongside a text description, regardless of the path extension. */
 export function toolOutputDisplay(
   toolName: string,
   args: unknown,
-  output: string,
+  content: unknown,
   resultError = false,
-): ReadContentDisplay {
+): ReadContentDisplay | { kind: 'image'; image: ImageContent } {
+  if (toolName === 'read' && !resultError && Array.isArray(content)) {
+    const image = content.find(isImageContent)
+    if (image?.data) return { kind: 'image', image }
+  }
   if (toolName === 'read' || toolName === 'write') return readContentDisplay(args)
   if (toolName === 'delegate')
-    return !resultError && output.trim().length > 0
+    return !resultError && toolContentText(content).trim().length > 0
       ? { kind: 'markdown' }
       : { kind: 'text' }
   return { kind: 'text' }

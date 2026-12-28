@@ -9,6 +9,7 @@ import {
 } from 'react'
 import { canHighlightFile } from './file-preview.ts'
 import { Markdown } from './Markdown.tsx'
+import type { ImageContent } from './message-display.ts'
 import { parseCsvPreview, type CsvPreview } from './csv-preview.ts'
 import { ToolCallEditDiff } from './ToolCallEditDiff.tsx'
 import {
@@ -43,6 +44,37 @@ function NumberedPre({ content, startLine }: { content: string; startLine: numbe
       return <div key={i}><span>{String(num).padStart(width)}</span>{line}</div>
     })}
     </pre>
+  )
+}
+
+export function ToolCallImage({
+  expanded,
+  image,
+  onClick,
+  path,
+  text,
+}: {
+  expanded: boolean
+  image: ImageContent
+  onClick: () => void
+  path: string | null
+  text: string
+}) {
+  return (
+    <button
+      aria-expanded={expanded}
+      className={`tool-call-preview tool-call-image${expanded ? ' tool-call-content' : ''}`}
+      onClick={onClick}
+      type='button'
+    >
+      <img
+        alt={path ? `Image read from ${path}` : 'Image returned by read'}
+        decoding='async'
+        loading='lazy'
+        src={`data:${image.mimeType};base64,${image.data}`}
+      />
+      {expanded && text && <pre>{text}</pre>}
+    </button>
   )
 }
 

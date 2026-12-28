@@ -21,7 +21,7 @@ import {
   toolTextPreview,
   toolWriteContent,
 } from './tool-presentation.ts'
-import { ToolCallContent, ToolCallPreview } from './ToolCallOutput.tsx'
+import { ToolCallContent, ToolCallImage, ToolCallPreview } from './ToolCallOutput.tsx'
 import { toolContentText } from './tool-protocol.ts'
 
 /** Reports whether an element is in the viewport plus a vertical rendering margin. */
@@ -119,7 +119,7 @@ export const ToolCallCard = memo(function ToolCallCard({
   const outputLength = deferredOutputLength ?? output.length
   const durationLabel = durationMs === undefined ? undefined : formatDuration(durationMs)
   const displayedOutput = output || 'No output.'
-  const display = toolOutputDisplay(toolName, args, output, resultError)
+  const display = toolOutputDisplay(toolName, args, resultContent, resultError)
   const presentation = toolCallPresentation(
     { id, name: toolName, args },
     repositoryRoot,
@@ -429,6 +429,16 @@ export const ToolCallCard = memo(function ToolCallCard({
                     <pre>{preview.text}</pre>
                     <span>{loadingOutput ? 'Loading output…' : 'View full output'}</span>
                   </button>
+                )
+                : display.kind === 'image'
+                ? showDetails && (
+                  <ToolCallImage
+                    expanded={expanded}
+                    image={display.image}
+                    onClick={activate}
+                    path={filePath}
+                    text={output}
+                  />
                 )
                 : expanded
                 ? (

@@ -136,6 +136,29 @@ test('detects CSV, Markdown, HTML and supported code formats read from the repos
   assert.deepEqual(readContentDisplay({}), { kind: 'text' })
 })
 
+test('displays the image returned by read even when the path has no extension', () => {
+  const args = { path: 'screenshot' }
+  const text = { type: 'text', text: 'Read image file [image/png]' }
+  const image = { type: 'image', data: 'YWJj', mimeType: 'image/png' }
+  for (const content of [[text, image], [image]]) {
+    assert.deepEqual(toolOutputDisplay('read', args, content), { kind: 'image', image })
+  }
+  assert.deepEqual(toolOutputDisplay('read', args, [image], true), { kind: 'text' })
+  assert.deepEqual(toolOutputDisplay('bash', args, [image]), { kind: 'text' })
+})
+
+test('keeps the text fallback when an image is deferred, empty or unsupported', () => {
+  const args = { path: 'screenshot.png' }
+  for (
+    const content of [
+      'Read image file [image/png]',
+      [{ type: 'image', mimeType: 'image/png', data: '' }],
+      [{ type: 'image', mimeType: 'text/html', data: 'YWJj' }],
+      [{ type: 'image', mimeType: 'image/jpeg' }],
+    ]
+  ) assert.deepEqual(toolOutputDisplay('read', args, content), { kind: 'text' })
+})
+
 test('renders only usable delegate results as Markdown', () => {
   assert.deepEqual(toolOutputDisplay('delegate', {}, '# Rapport'), { kind: 'markdown' })
   assert.deepEqual(toolOutputDisplay('delegate', {}, '   '), { kind: 'text' })

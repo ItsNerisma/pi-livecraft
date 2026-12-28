@@ -44,7 +44,13 @@ export function hasVisibleContent(content: unknown): boolean {
   )
 }
 
-function isImageContent(value: unknown): boolean {
+export interface ImageContent {
+  type: 'image'
+  data: string
+  mimeType: string
+}
+
+export function isImageContent(value: unknown): value is ImageContent {
   return isObject(value) && value.type === 'image' && typeof value.data === 'string'
     && typeof value.mimeType === 'string'
     && /^image\/(?:gif|jpeg|png|webp)$/.test(value.mimeType)

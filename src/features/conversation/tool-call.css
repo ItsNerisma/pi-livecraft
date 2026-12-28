@@ -270,6 +270,7 @@
   padding: 9px 10px;
   font: 11px/1.5 ui-monospace, monospace;
 }
+.tool-call-image img,
 .tool-call-svg-preview {
   display: block;
   max-width: 100%;
@@ -277,6 +278,12 @@
   height: auto;
   margin: 0 auto;
   object-fit: contain;
+}
+.tool-call-image[aria-expanded="false"] img {
+  max-height: 160px;
+}
+.tool-call-image:active:not(:disabled) img {
+  transform: scale(0.97);
 }
 .tool-call-html-preview {
   display: block;
