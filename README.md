@@ -16,7 +16,7 @@ Fork it. Open a session in the fork. Ask Pi to change the very interface you're 
 </div>
 
 <p align="center"><img src="docs/demo.webp" alt="Pi edits Livecraft during a session. I open a new one and a pixel cat bats the π logo around like a ball of yarn." width="960" /></p>
-<p align="center"><sub>Four minutes of Pi's time, and now the logo is a cat toy. Real session, sped up. Cat not included.</sub></p>
+<p align="center"><sub>I asked Pi to turn its own logo into a cat toy. Real session, sped up. Cat not included.</sub></p>
 
 ---
 
@@ -62,18 +62,9 @@ You need **Node.js 24+**, **npm**, **Git** and a configured [Pi](https://pi.dev)
 
 ```bash
 git clone https://github.com/YOUR-USERNAME/pi-livecraft.git
-```
-
-```bash
 cd pi-livecraft
-```
-
-```bash
-npm ci
-```
-
-```bash
-npm run dev
+npm ci       # Install the locked dependencies
+npm run dev  # Start Livecraft with hot reload
 ```
 
 Open the desktop URL printed by Vite, usually [http://127.0.0.1:5173](http://127.0.0.1:5173). Choose **New session** and select **the checkout you just cloned** if you want Pi to edit Livecraft itself. Pick any other project to work on that instead.
@@ -83,16 +74,9 @@ Open the desktop URL printed by Vite, usually [http://127.0.0.1:5173](http://127
 <details>
 <summary><strong>Launch from any directory</strong></summary>
 
-From the checkout, run this once:
-
 ```bash
-npm link
-```
-
-Then, from any directory:
-
-```bash
-pi-livecraft
+npm link      # Run once from your Livecraft checkout
+pi-livecraft  # Launch from any directory
 ```
 
 The command runs this checkout's `npm run dev`. Native Windows and WSL have separate global npm paths. Link the checkout in each environment you use.
@@ -210,21 +194,10 @@ For a small change, run the focused check in the relevant feature README. For a 
 
 ```bash
 npm run format:check
-```
-
-```bash
 npm run lint
+npm run build  # Includes typechecking
+npm test       # The RPC integration test needs a configured Pi installation
 ```
-
-```bash
-npm run build
-```
-
-```bash
-npm test
-```
-
-The build includes typechecking. The RPC integration test needs a configured Pi installation.
 
 </details>
 
