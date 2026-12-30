@@ -1,11 +1,15 @@
 # Documentation
 
-Pi Livecraft is documented in layers: begin with the system you want to build on, then follow a deeper link only when the change crosses a boundary. Implementation guides describe the project's supported composition points; feature README files record their local contracts.
+To use Livecraft, start with the [desktop quick start](/README.md#quick-start), [phone and Android setup](/docs/MOBILE.md) or [release notes](/CHANGELOG.md). To change it, pick the closest guide below. Feature READMEs describe local contracts and focused tests.
 
 ## Find the right place
 
 - **Understand or reshape the system:** [project architecture](/docs/ARCHITECTURE.md).
 - **Change the frontend:** [frontend feature map](/src/features/README.md).
+- **Find, pin or follow sessions, or save a workspace layout:** [workspace and sessions](/src/features/workspace/README.md).
+- **Display plan steps and timings:** [plan](/src/features/plan/README.md).
+- **Review a turn or compare usage:** [session analysis and review](/src/features/session-analysis/README.md) for one conversation, [usage](/src/features/usage/README.md) for recent sessions and forks.
+- **Change voice input:** [composer](/src/features/composer/README.md) and [local dictation](/server/features/dictation/README.md).
 - **Add a tooltip or shared UI element:** [shared components](/src/components/README.md).
 - **Modify the composer:** [step-by-step guide](/docs/HOW-TO-COMPOSER.md), then [composer reference](/src/features/composer/README.md).
 - **Add a command, palette entry, or shortcut:** [step-by-step guide](/docs/HOW-TO-PALETTE-COMMAND.md), then [contract reference](/src/features/commands/README.md).
