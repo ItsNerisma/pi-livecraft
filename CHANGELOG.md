@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.3.0] - 2026-12-30
+## [2.0.0] - 2026-12-30
 
 ### Added
 
@@ -50,7 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Open Livecraft over authenticated HTTPS on the same private network, with an optional terminal QR code. Dictate from the phone while Whisper and Pi run on the computer.
 - Install Livecraft on Android, choose when to reload an update and reconnect after sleep or network changes. On mobile, Enter inserts a newline and scrolling up dismisses the keyboard.
 - Inspect startup timings with `/?diagnostic=1`. On desktop or mobile, **View performance report** in the palette shows session counts, response sizes and average request durations.
-- **Upgrade note:** with a configured mkcert authority, `npm run dev` can start the mobile gateway automatically. Set `PI_LIVECRAFT_LAN_IP=off` before launching for desktop-only use. See [phone setup](https://github.com/ItsNerisma/pi-livecraft/blob/1.3.0/docs/MOBILE.md).
+- **Upgrade note:** with a configured mkcert authority, `npm run dev` can start the mobile gateway automatically. Set `PI_LIVECRAFT_LAN_IP=off` before launching for desktop-only use. See [phone setup](https://github.com/ItsNerisma/pi-livecraft/blob/2.0.0/docs/MOBILE.md).
 
 ### Changed
 
@@ -68,7 +68,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Coming from 1.0.0?
 
-The bullets above cover 1.3.0. Two earlier releases also added:
+The bullets above cover 2.0.0. Two earlier releases also added:
 
 - **1.1.0:** native Windows support, session rename and close, a collapsible sidebar, activity sorting and indicators for attached Pi processes.
 - **1.1.0:** faster session switching with process reuse, cached Markdown and support for larger histories.

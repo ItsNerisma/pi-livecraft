@@ -15,8 +15,8 @@ Fork it. Open a session in the fork. Ask Pi to change the very interface you're 
 
 </div>
 
-<p align="center"><img src="docs/demo.gif" alt="A replay in Livecraft: Pi replaces the empty session screen with a pixel cat. Clicking the cat fills the composer with a Git review prompt." width="960" /></p>
-<p align="center"><sub>I wanted a shortcut to review my diff. Obviously it had to be a cat. (Staged replay in the real UI. Cat not included.)</sub></p>
+<p align="center"><img src="docs/demo.webp" alt="Pi edits Livecraft during a session. I open a new one and a pixel cat bats the π logo around like a ball of yarn." width="960" /></p>
+<p align="center"><sub>Four minutes of Pi's time, and now the logo is a cat toy. Real session, sped up. Cat not included.</sub></p>
 
 ---
 
@@ -145,9 +145,11 @@ You can build on these, replace them or get rid of them entirely. Once you've fo
 
 > I did say "No more features!" in an earlier README. Anyway, here's how to use Livecraft on your phone.
 
-Want to try the demo? Open a session in your fork and ask:
+Want to try the demo? Start Livecraft with `npm run dev`, open a session in your fork and give Pi the same prompt I used:
 
-> Replace the empty session screen with a big pixel cat. When I click it, put a Git diff review prompt in the composer. Let me edit it before sending.
+> Can you replace “Session ready” with a big animated pixel cat batting the π logo around like a ball of yarn? Make it loop!
+
+When Pi finishes, click `+` next to your fork in the sidebar. That's where the cat lives now.
 
 Some other reasonable first changes:
 
