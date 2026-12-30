@@ -54,6 +54,7 @@ import {
 import {
   conversationHistoryStart,
   conversationWindowStart,
+  dismissesKeyboardOnUpwardScroll,
   resumesAutoScrollAfterDownwardScroll,
   shouldRevealOlderHistory,
   suspendsAutoScrollAfterUpwardScroll,
@@ -502,6 +503,7 @@ export function Conversation(
     previousScrollTopRef.current = el.scrollTop
     if (navigationInProgressRef.current) return
     if (suspendsAutoScrollAfterUpwardScroll(previousScrollTop, el.scrollTop)) {
+      dismissMobileKeyboard(previousScrollTop, el.scrollTop)
       if (performance.now() < upwardScrollIntentUntilRef.current) {
         upwardScrollIntentUntilRef.current = 0
         suspendAutoScroll()
@@ -523,6 +525,21 @@ export function Conversation(
     autoScrollRef.current = true
     setReadingFrom(undefined)
     setShowScrollToBottom(false)
+  }
+
+  /** Closes the touch keyboard when the reader scrolls back into earlier messages. */
+  function dismissMobileKeyboard(previousScrollTop: number, scrollTop: number): void {
+    const active = document.activeElement
+    const focused = active instanceof HTMLElement ? active : null
+    if (
+      !dismissesKeyboardOnUpwardScroll(
+        previousScrollTop,
+        scrollTop,
+        window.matchMedia('(pointer: coarse)').matches,
+        focused,
+      )
+    ) return
+    focused?.blur()
   }
 
   /** Stops following as soon as deliberate upward movement is observed. */

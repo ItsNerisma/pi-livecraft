@@ -28,7 +28,7 @@ Pure protocol, reconciliation, and display rules stay separate:
 
 Presentation follows the same ownership boundaries:
 
-- `Conversation.tsx` assembles the thread and owns scrolling and navigation, including completed plan panels immediately after their final `update_plan` call;
+- `Conversation.tsx` assembles the thread and owns scrolling and navigation, including completed plan panels immediately after their final `update_plan` call; on touch devices, scrolling upward dismisses the keyboard by blurring a focused text field;
 - `ConversationHeader.tsx` renders the desktop header outside the scrolling transcript: project and session titles, the conversation view selector, the focus-mode toggle, and the Show/Hide workspace tools button (hidden in focus mode);
 - `conversation-view.ts` defines the conversation views, their labels, and their descriptions;
 - `UserMessageRail.tsx` renders the gutter navigator for user prompts;

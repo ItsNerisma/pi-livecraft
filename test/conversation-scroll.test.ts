@@ -3,6 +3,7 @@ import test from 'node:test'
 import {
   conversationHistoryStart,
   conversationWindowStart,
+  dismissesKeyboardOnUpwardScroll,
   isNearConversationBottom,
   resumesAutoScrollAfterDownwardScroll,
   shouldRevealOlderHistory,
@@ -57,6 +58,20 @@ test('suspends automatic scrolling after any upward movement', () => {
   assert.equal(suspendsAutoScrollAfterUpwardScroll(1_000, 999), true)
   assert.equal(suspendsAutoScrollAfterUpwardScroll(1_000, 1_000), false)
   assert.equal(suspendsAutoScrollAfterUpwardScroll(1_000, 1_001), false)
+})
+
+test('dismisses the touch keyboard only on upward scroll from a focused text field', () => {
+  const textarea = { tagName: 'TEXTAREA' }
+  assert.equal(dismissesKeyboardOnUpwardScroll(1_000, 999, true, textarea), true)
+  assert.equal(dismissesKeyboardOnUpwardScroll(1_000, 999, false, textarea), false)
+  assert.equal(dismissesKeyboardOnUpwardScroll(1_000, 1_000, true, textarea), false)
+  assert.equal(dismissesKeyboardOnUpwardScroll(1_000, 1_001, true, textarea), false)
+  assert.equal(dismissesKeyboardOnUpwardScroll(1_000, 999, true, null), false)
+  assert.equal(dismissesKeyboardOnUpwardScroll(1_000, 999, true, { tagName: 'BUTTON' }), false)
+  assert.equal(
+    dismissesKeyboardOnUpwardScroll(1_000, 999, true, { tagName: 'DIV', isContentEditable: true }),
+    true,
+  )
 })
 
 test('resumes automatic scrolling only after a downward scroll near the bottom', () => {

@@ -28,12 +28,36 @@ export function isNearConversationBottom(
   return scrollHeight - scrollTop - clientHeight < NEAR_BOTTOM_THRESHOLD
 }
 
+/** Minimal focused-field shape needed to recognise a field that summons a keyboard. */
+export interface FocusedField {
+  tagName: string
+  isContentEditable?: boolean
+}
+
 /** Identifies any upward movement that should stop following live output. */
 export function suspendsAutoScrollAfterUpwardScroll(
   previousScrollTop: number,
   scrollTop: number,
 ): boolean {
   return scrollTop < previousScrollTop
+}
+
+/** Identifies an upward scroll that should dismiss the touch keyboard while typing. */
+export function dismissesKeyboardOnUpwardScroll(
+  previousScrollTop: number,
+  scrollTop: number,
+  coarsePointer: boolean,
+  focused: FocusedField | null,
+): boolean {
+  if (!coarsePointer || !suspendsAutoScrollAfterUpwardScroll(previousScrollTop, scrollTop)) {
+    return false
+  }
+  return Boolean(
+    focused
+      && (focused.isContentEditable
+        || focused.tagName === 'TEXTAREA'
+        || focused.tagName === 'INPUT'),
+  )
 }
 
 /** Identifies a manual downward scroll that has returned near the conversation end. */
