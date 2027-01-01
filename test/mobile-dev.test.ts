@@ -3,15 +3,16 @@ import { execFileSync } from 'node:child_process'
 import { EventEmitter, once } from 'node:events'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createServer as createHttpServer, IncomingMessage, ServerResponse } from 'node:http'
-import { connect } from 'node:http2'
+import { connect, constants } from 'node:http2'
 import { get as httpsGet } from 'node:https'
 import { type AddressInfo, Socket } from 'node:net'
 import { type NetworkInterfaceInfo, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import test from 'node:test'
+import test, { type TestContext } from 'node:test'
 import { runInNewContext } from 'node:vm'
 import { gunzipSync } from 'node:zlib'
 import { createServer, type ViteDevServer } from 'vite'
+import { apiProxy } from '../server/dev/api-proxy.ts'
 import { mobileAssets } from '../server/dev/mobile-assets.ts'
 import { mobileAccess, mobileGateway } from '../server/dev/mobile-gateway.ts'
 import { selectLanAddress } from '../server/dev/mobile-setup.ts'
@@ -39,6 +40,18 @@ function request(method = 'GET', remoteAddress = '192.168.10.12') {
     Buffer.from(`livecraft:${setup.password}`).toString('base64')
   }`
   return req
+}
+
+function certificate(t: TestContext) {
+  const dir = mkdtempSync(join(tmpdir(), 'livecraft-gateway-'))
+  t.after(() => rmSync(dir, { recursive: true }))
+  const keyPath = join(dir, 'key.pem')
+  const certPath = join(dir, 'cert.pem')
+  execFileSync('openssl', [
+    ...['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-subj', '/CN=127.0.0.1'],
+    ...['-keyout', keyPath, '-out', certPath],
+  ], { stdio: 'ignore' })
+  return { cert: readFileSync(certPath), key: readFileSync(keyPath) }
 }
 
 test('mobile development only selects one assigned private IPv4 address', () => {
@@ -104,14 +117,7 @@ test('HTTP/2 requests are checked against their authority', () => {
 test('pending phone requests share one HTTP/2 connection without delaying other actions', {
   timeout: 20_000,
 }, async t => {
-  const dir = mkdtempSync(join(tmpdir(), 'livecraft-gateway-'))
-  t.after(() => rmSync(dir, { recursive: true }))
-  const keyPath = join(dir, 'key.pem')
-  const certPath = join(dir, 'cert.pem')
-  execFileSync('openssl', [
-    ...['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-subj', '/CN=127.0.0.1'],
-    ...['-keyout', keyPath, '-out', certPath],
-  ], { stdio: 'ignore' })
+  const { cert, key } = certificate(t)
 
   const probe = createHttpServer().listen(0, '127.0.0.1')
   await once(probe, 'listening')
@@ -128,8 +134,8 @@ test('pending phone requests share one HTTP/2 connection without delaying other 
     ...setup,
     address: '127.0.0.1',
     netmask: '255.0.0.0',
-    cert: readFileSync(certPath),
-    key: readFileSync(keyPath),
+    cert,
+    key,
   })
   const listening = new Promise<void>(resolve => t.mock.method(console, 'log', () => resolve()))
   const configure = plugin.configureServer as (server: ViteDevServer) => void
@@ -164,6 +170,50 @@ test('pending phone requests share one HTTP/2 connection without delaying other 
   })
   const [response] = await once(fallback, 'response') as [IncomingMessage]
   assert.equal((await response.setEncoding('utf8').toArray()).join(''), 'HTTP/1.1')
+})
+
+test('closing an HTTP/2 event stream releases its backend connection', {
+  timeout: 20_000,
+}, async t => {
+  const backend = createHttpServer((_, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+    res.write('data: {}\n\n')
+  })
+  backend.listen(0, '127.0.0.1')
+  await once(backend, 'listening')
+  t.after(() => {
+    backend.closeAllConnections()
+    backend.close()
+  })
+  const { port: backendPort } = backend.address() as AddressInfo
+  const vite = await createServer({
+    configFile: false,
+    logLevel: 'silent',
+    optimizeDeps: { noDiscovery: true },
+    server: {
+      host: '127.0.0.1',
+      port: 0,
+      hmr: false,
+      watch: null,
+      https: certificate(t),
+      proxy: { '/api': apiProxy(`http://127.0.0.1:${backendPort}`) },
+    },
+  })
+  t.after(() => vite.close())
+  await vite.listen()
+  const { port: vitePort } = vite.httpServer!.address() as AddressInfo
+
+  const browser = connect(`https://127.0.0.1:${vitePort}`, { rejectUnauthorized: false })
+  t.after(() => browser.destroy())
+  const opened = once(backend, 'request')
+  const stream = browser.request({ ':path': '/api/events' })
+  stream.on('error', () => {})
+  const [[, backendResponse]] = await Promise.all([opened, once(stream, 'data')])
+  // Cancel only the stream: the browser keeps its shared connection for other requests.
+  const released = once(backendResponse, 'close')
+  stream.close(constants.NGHTTP2_CANCEL)
+  await released
+  assert.equal(browser.closed, false)
 })
 
 test('external Android launches can open only the authenticated top-level start document', () => {
