@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Keep phone actions responsive while several slow commands are pending, by serving the mobile gateway over HTTP/2.
+
 ## [2.0.0] - 2026-12-30
 
 ### Added

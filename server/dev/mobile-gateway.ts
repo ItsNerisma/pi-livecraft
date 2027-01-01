@@ -1,6 +1,7 @@
 import { timingSafeEqual } from 'node:crypto'
 import type { IncomingMessage } from 'node:http'
-import { createServer } from 'node:https'
+import { createSecureServer } from 'node:http2'
+import type { Server } from 'node:https'
 import { isIPv4 } from 'node:net'
 import type { Duplex } from 'node:stream'
 import type { Plugin } from 'vite'
@@ -24,7 +25,8 @@ export function mobileAccess(
       ((Number(octet) ^ local[index]) & mask[index]) === 0
     )
   ) return { status: 403, reason: 'Connect to the same Wi-Fi subnet as the computer.' }
-  if (request.headers.host !== host) {
+  // HTTP/2 carries the requested host in `:authority`; HTTP/1.1 clients cannot send that name.
+  if ((request.headers[':authority'] ?? request.headers.host) !== host) {
     return { status: 403, reason: 'Open the current mobile URL printed by Livecraft.' }
   }
   if (
@@ -60,9 +62,21 @@ export function mobileAccess(
   return { status: 200 }
 }
 
-/** Share only Vite's API proxy. HMR and dev modules stay on loopback. */
+/**
+ * Share only Vite's API proxy. HMR and dev modules stay on loopback.
+ *
+ * Browsers open at most six HTTP/1.1 connections per origin, and the event stream holds one.
+ * HTTP/2 multiplexes requests so slow commands cannot block actions in other sessions.
+ */
 export function mobileGateway(setup: MobileDevSetup): Plugin {
-  const gateway = createServer({ cert: setup.cert, key: setup.key })
+  // Node's HTTP/2 compatibility API emits requests usable by the HTTP/1.1 handlers below.
+  const gateway = createSecureServer({
+    cert: setup.cert,
+    key: setup.key,
+    allowHTTP1: true,
+    // Match Vite: the 10 MB default can reject streams while large snapshots are buffered.
+    maxSessionMemory: 1000,
+  }) as unknown as Server
   const sockets = new Set<Duplex>()
   gateway.on('connection', (socket) => {
     sockets.add(socket)

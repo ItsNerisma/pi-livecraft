@@ -1,13 +1,19 @@
 import assert from 'node:assert/strict'
-import { IncomingMessage, ServerResponse } from 'node:http'
-import { Socket } from 'node:net'
-import type { NetworkInterfaceInfo } from 'node:os'
+import { execFileSync } from 'node:child_process'
+import { EventEmitter, once } from 'node:events'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { createServer as createHttpServer, IncomingMessage, ServerResponse } from 'node:http'
+import { connect } from 'node:http2'
+import { get as httpsGet } from 'node:https'
+import { type AddressInfo, Socket } from 'node:net'
+import { type NetworkInterfaceInfo, tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
 import { runInNewContext } from 'node:vm'
 import { gunzipSync } from 'node:zlib'
-import { createServer } from 'vite'
+import { createServer, type ViteDevServer } from 'vite'
 import { mobileAssets } from '../server/dev/mobile-assets.ts'
-import { mobileAccess } from '../server/dev/mobile-gateway.ts'
+import { mobileAccess, mobileGateway } from '../server/dev/mobile-gateway.ts'
 import { selectLanAddress } from '../server/dev/mobile-setup.ts'
 
 const address = '192.168.10.8'
@@ -84,6 +90,80 @@ test('requests must stay on the selected subnet, host and origin', () => {
   delete req.headers.origin
   req.headers['sec-fetch-site'] = 'cross-site'
   assert.equal(mobileAccess(setup, port, req).status, 403)
+})
+
+test('HTTP/2 requests are checked against their authority', () => {
+  const req = request()
+  delete req.headers.host
+  req.headers[':authority'] = 'localhost:5173'
+  assert.equal(mobileAccess(setup, port, req).status, 403)
+  req.headers[':authority'] = host
+  assert.equal(mobileAccess(setup, port, req).status, 200)
+})
+
+test('pending phone requests share one HTTP/2 connection without delaying other actions', {
+  timeout: 20_000,
+}, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'livecraft-gateway-'))
+  t.after(() => rmSync(dir, { recursive: true }))
+  const keyPath = join(dir, 'key.pem')
+  const certPath = join(dir, 'cert.pem')
+  execFileSync('openssl', [
+    ...['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-subj', '/CN=127.0.0.1'],
+    ...['-keyout', keyPath, '-out', certPath],
+  ], { stdio: 'ignore' })
+
+  const probe = createHttpServer().listen(0, '127.0.0.1')
+  await once(probe, 'listening')
+  const { port: gatewayPort } = probe.address() as AddressInfo
+  probe.close()
+  await once(probe, 'close')
+
+  // Stand in for Vite's listener: slow requests stay open, every other request answers at once.
+  const httpServer = Object.assign(new EventEmitter(), { address: () => ({ port: gatewayPort }) })
+  httpServer.on('request', (req: IncomingMessage, res: ServerResponse) => {
+    if (req.url !== '/api/slow') res.end(`HTTP/${req.httpVersion}`)
+  })
+  const plugin = mobileGateway({
+    ...setup,
+    address: '127.0.0.1',
+    netmask: '255.0.0.0',
+    cert: readFileSync(certPath),
+    key: readFileSync(keyPath),
+  })
+  const listening = new Promise<void>(resolve => t.mock.method(console, 'log', () => resolve()))
+  const configure = plugin.configureServer as (server: ViteDevServer) => void
+  configure({
+    httpServer,
+    watcher: new EventEmitter(),
+    config: { root: process.cwd(), logger: console },
+  } as unknown as ViteDevServer)
+  t.after(() => (plugin.closeBundle as () => void)())
+  httpServer.emit('listening')
+  await listening
+
+  const url = `https://127.0.0.1:${gatewayPort}`
+  const authorization = `Basic ${Buffer.from(`livecraft:${setup.password}`).toString('base64')}`
+  const phone = connect(url, { rejectUnauthorized: false })
+  t.after(() => phone.destroy())
+  await once(phone, 'connect')
+  assert.equal(phone.alpnProtocol, 'h2')
+  for (let index = 0; index < 6; index++) {
+    phone.request({ ':path': '/api/slow', authorization }).on('error', () => {})
+  }
+  const quick = phone.request({ ':path': '/api/quick', authorization }).setEncoding('utf8')
+  assert.equal((await quick.toArray()).join(''), 'HTTP/2.0')
+  const denied = phone.request({ ':path': '/api/quick' })
+  const [headers] = await once(denied, 'response')
+  assert.equal(headers[':status'], 401)
+
+  const fallback = httpsGet(`${url}/api/quick`, {
+    agent: false,
+    headers: { authorization },
+    rejectUnauthorized: false,
+  })
+  const [response] = await once(fallback, 'response') as [IncomingMessage]
+  assert.equal((await response.setEncoding('utf8').toArray()).join(''), 'HTTP/1.1')
 })
 
 test('external Android launches can open only the authenticated top-level start document', () => {
